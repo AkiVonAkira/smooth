@@ -10,7 +10,9 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 
 | What a person sees | Where | Test |
 | --- | --- | --- |
-| | `path/to/our_file` and one line in `path/to/their_file` | `name_of_the_test` |
+| The battery of a Logitech mouse, keyboard or headset at a receiver or on its cable, by name, without G HUB | `crates/core/src/peripherals/hidpp.rs`, `crates/platform/src/peripherals.rs`, one line each in both `lib.rs`, a feature of `windows` in `crates/platform/Cargo.toml` | `a_mouse_behind_its_receiver`, `older_devices` |
+| The battery of a game controller, as "~65%" because XInput knows four steps. One that says it has a cable has no ring | The same two files | `only_batteries_of_controllers_count`, `controllers_have_names` |
+| A ring stays for half an hour while a mouse sleeps | `Memory` in `crates/core/src/peripherals.rs` | `a_ring_stays_while_the_mouse_sleeps` |
 
 ## Where upstream changed the same thing
 
@@ -23,4 +25,5 @@ The commands are in fleet's `adopted.json`. Here: what each one catches, and fai
 
 ## Release
 
-How the version is numbered, how it is published, how to read it back, and how to take a bad one back.
+
+How it is published, how to read it back, and how to take a bad one back: not set up yet.
