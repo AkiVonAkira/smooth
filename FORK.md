@@ -13,11 +13,19 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | The battery of a Logitech mouse, keyboard or headset at a receiver or on its cable, by name, without G HUB | `crates/core/src/peripherals/hidpp.rs`, `crates/platform/src/peripherals.rs`, one line each in both `lib.rs`, a feature of `windows` in `crates/platform/Cargo.toml` | `a_mouse_behind_its_receiver`, `older_devices` |
 | The battery of a game controller, as "~65%" because XInput knows four steps. One that says it has a cable has no ring | The same two files | `only_batteries_of_controllers_count`, `controllers_have_names` |
 | A ring stays for half an hour while a mouse sleeps | `Memory` in `crates/core/src/peripherals.rs` | `a_ring_stays_while_the_mouse_sleeps` |
+| Those batteries are read every minute while the bar shows them, and after something is plugged in, also with Bluetooth off | `start` in `crates/platform/src/peripherals.rs`; in `crates/shell/src/app.rs` a field, its start, `Msg::Peripherals` and the last line of `look_at_devices`; one line in `jobs.rs`, two in `state.rs` | none: needs the devices. `cargo run -p smooth-platform --example probe -- batteries` prints them |
+| Up to six rings on the bar instead of three | `rings` in `crates/core/src/peripherals.rs`, called in `crates/shell/src/views/bar.rs` | `more_than_three_rings_and_the_fullest_go_first`, `a_controller_that_windows_knows_has_one_ring` |
+| The percentage beside each ring, with a switch in the settings (on at first), and green while it is charged | `crates/shell/src/views/peripherals.rs`, the loop over `rings` in `views/bar.rs`, `device_percent` in `crates/core/src/config.rs` | `the_bar_has_a_ring_and_a_number_for_each`, `only_a_charging_battery_is_green`, picture: `bar` with `set=status.devices=true` |
+| "Batteries of devices" in the Bluetooth panel, also while Bluetooth is off | `section` and `height` in `crates/shell/src/views/peripherals.rs`, two lines in `views/quick.rs` | `the_panel_grows_with_them`, picture: `bluetooth` and `bluetooth-off` with `set=status.devices=true` |
+| The switch for the rings is there on a computer without Bluetooth | `crates/shell/src/views/settings.rs` | picture: `settings-islands` |
 
 ## Where upstream changed the same thing
 
 | Upstream | Which wins, and why |
 | --- | --- |
+| `bluetooth::rings` picks three rings, of Bluetooth devices only | Ours, `peripherals::rings`. Theirs is still there and tested, but nothing calls it. When they change how it picks, look whether ours should too |
+| The switch "Batteries of devices" only shows with Bluetooth, and its line below speaks of Bluetooth | Ours: always there, without that line |
+| `docs/DESIGN.md` says batteries at a receiver are not shown | Left as it is, so that it does not clash |
 
 ## Checks before every release
 
