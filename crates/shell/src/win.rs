@@ -60,6 +60,7 @@ pub enum Ev {
     Touch(isize, Touch, i32, i32),
     /// The keyboard on the screen came up over this part of the desktop (`left, top, right, bottom`), or went away.
     Keyboard(isize, Option<(i32, i32, i32, i32)>),
+    /// A key, and whether it was down already.
     Key(u16, bool),
     /// A key was let go.
     Up(u16),
