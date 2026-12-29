@@ -205,6 +205,7 @@ pub enum Slide {
     Tint,
     Shadows,
     Corners,
+    CoverSoftness,
     IconSize,
     Growth,
     Recent,
