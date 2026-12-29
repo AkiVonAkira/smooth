@@ -48,7 +48,7 @@ fn worker(post: Post<Vec<Reading>>, mut read: impl FnMut() -> (Vec<Reading>, boo
                 None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match cmd {
-                Ok(Cmd::Watch(on)) if on != notice.is_some() => notice = on.then(|| Notice::new(&own)),
+                Ok(Cmd::Watch(on)) if on != notice.is_some() => (notice, next) = (on.then(|| Notice::new(&own)), Instant::now()),
                 Ok(Cmd::Watch(_)) => {}
                 Ok(Cmd::Changed) => next = Instant::now() + pace.changed(),
                 Err(RecvTimeoutError::Timeout) => {
@@ -379,6 +379,40 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "nobody watches");
         to.send(Cmd::Watch(true)).unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), [mouse]);
+    }
+    fn counted(unheard: bool) -> (Sender<Cmd>, std::sync::mpsc::Receiver<Instant>) {
+        let (tx, reads) = channel();
+        let read = move || {
+            let _ = tx.send(Instant::now());
+            (vec![], unheard)
+        };
+        (worker(std::sync::Arc::new(|_| {}), read), reads)
+    }
+    const AT_ONCE: Duration = Duration::from_millis(1000);
+    #[test]
+    fn started_hidden_it_reads_as_soon_as_it_is_shown() {
+        let (to, reads) = counted(false);
+        to.send(Cmd::Watch(false)).unwrap();
+        assert!(reads.recv_timeout(Duration::from_millis(500)).is_err(), "nobody watches");
+        to.send(Cmd::Watch(true)).unwrap();
+        assert!(reads.recv_timeout(AT_ONCE).is_ok());
+        // All are known, so the next one would be a minute away.
+        to.send(Cmd::Watch(false)).unwrap();
+        to.send(Cmd::Watch(true)).unwrap();
+        assert!(reads.recv_timeout(AT_ONCE).is_ok(), "shown again");
+        to.send(Cmd::Watch(true)).unwrap();
+        assert!(reads.recv_timeout(AT_ONCE).is_err(), "it was shown all the time");
+    }
+    #[test]
+    fn a_sleeping_mouse_is_asked_on_after_hiding() {
+        let (to, reads) = counted(true);
+        to.send(Cmd::Watch(true)).unwrap();
+        assert!(reads.recv_timeout(AT_ONCE).is_ok());
+        to.send(Cmd::Watch(false)).unwrap();
+        assert!(reads.recv_timeout(Duration::from_millis(2500)).is_err(), "the next try was due, but nobody watches");
+        to.send(Cmd::Watch(true)).unwrap();
+        assert!(reads.recv_timeout(AT_ONCE).is_ok());
+        assert!(reads.recv_timeout(Duration::from_secs(4)).is_ok(), "and the tries go on");
     }
     /// XInput writes that much, whatever we expect.
     #[test]

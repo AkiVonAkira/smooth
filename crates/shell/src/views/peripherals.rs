@@ -10,8 +10,8 @@ use smooth_core::{rect, Rect};
 /// With some air above it.
 const TITLE: f32 = 36.0;
 const ROW: f32 = 48.0;
-/// What is left to the list of Bluetooth devices, however many there are of ours.
-const OTHERS: f32 = 110.0;
+const AROUND: f32 = 2.0 * 16.0 + 48.0 + 46.0;
+const HIGHEST: f32 = 440.0;
 
 pub fn color(r: &Reading, c: &Palette) -> Color {
     if r.charging {
@@ -29,14 +29,23 @@ fn shown(st: &State) -> Vec<&Reading> {
     }
 }
 pub fn panel(st: &State) -> f32 {
-    const AROUND: f32 = 2.0 * 16.0 + 48.0 + 46.0;
-    const HIGHEST: f32 = 440.0;
+    AROUND + list(st) + height(st)
+}
+fn list(st: &State) -> f32 {
     const EMPTY: f32 = 150.0;
-    let list = match st.net.devices.len() {
+    let all = match st.net.devices.len() {
         n if n > 0 && st.net.bluetooth == Some(true) => n as f32 * ROW,
         _ => EMPTY,
     };
-    (AROUND + list).min(HIGHEST) + height(st)
+    all.min(HIGHEST - AROUND)
+}
+/// On a small screen the list of Bluetooth devices gives way first, because it scrolls and ours does not.
+fn fitting(st: &State, room: f32) -> Vec<&Reading> {
+    const ROUNDING: f32 = 0.5;
+    let ours = (room - list(st)).max(room / 2.0);
+    let mut all = shown(st);
+    all.truncate(((ours - TITLE + ROUNDING) / ROW).max(0.0) as usize);
+    all
 }
 fn height(st: &State) -> f32 {
     match shown(st).len() {
@@ -47,8 +56,7 @@ fn height(st: &State) -> f32 {
 /// Below the list of Bluetooth devices, also while there is none because that is off.
 pub fn section(ui: &mut Ui, a: &mut Rect) {
     let c = ui.c;
-    let mut all = shown(ui.st);
-    all.truncate(((a.h - OTHERS - TITLE) / ROW).max(0.0) as usize);
+    let all = fitting(ui.st, a.h);
     if all.is_empty() {
         return;
     }
@@ -65,8 +73,11 @@ pub fn section(ui: &mut Ui, a: &mut Rect) {
     }
 }
 
-pub fn without_bluetooth(st: &mut State) -> What {
-    (st.net.bluetooth, st.net.devices) = (Some(false), vec![]);
+pub fn staged(st: &mut State, name: &str) -> What {
+    match name {
+        "bluetooth-off" => (st.net.bluetooth, st.net.devices) = (Some(false), vec![]),
+        _ => st.net.devices.truncate(1),
+    }
     What::Quick(Quick::Bluetooth)
 }
 
@@ -112,6 +123,35 @@ mod tests {
         };
         assert_eq!(paired(5) - paired(4), ROW);
         assert_eq!([paired(20), paired(21)], [440.0; 2], "then it scrolls");
+    }
+    #[test]
+    fn every_one_of_ours_has_a_row() {
+        let easel = crate::ui::tests::Easel::new();
+        let mut st = state();
+        st.net.bluetooth = Some(true);
+        let mut rows = |paired: usize, ours: usize, screen: f32| {
+            st.net.devices = vec![Default::default(); paired];
+            st.peripherals = smooth_core::peripherals::demo()[..ours].to_vec();
+            let ctx = crate::ui::tests::screen(screen);
+            let size = crate::views::quick::size(&st, ctx, Quick::Bluetooth);
+            let out = easel.draw(&st, ctx, size, |ui| crate::views::quick::draw(ui, Quick::Bluetooth));
+            let room = size.1 - AROUND;
+            let names: Vec<_> = fitting(&st, room).iter().map(|r| r.name.clone()).collect();
+            // What is drawn leaves exactly the rest to the list.
+            let list = out.body.unwrap().0.h;
+            assert!((room - list - TITLE - names.len() as f32 * ROW).abs() < 0.5, "{names:?} beside {list}");
+            (names, list)
+        };
+        let all = ["Gaming mouse", "Wireless keyboard", "Xbox Series X|S Controller", "Xbox One Controller"];
+        for paired in [1, 2, 5] {
+            for ours in [1, 2, 4] {
+                assert_eq!(rows(paired, ours, 1080.0), (all[..ours].iter().map(|n| n.to_string()).collect(), paired as f32 * ROW), "{ours} below {paired}");
+            }
+        }
+        assert_eq!(rows(20, 4, 1080.0).0, all);
+        let (some, list) = rows(5, 4, 420.0);
+        assert_eq!(some, all[..2]);
+        assert!(list > ROW);
     }
     #[test]
     fn only_a_charging_battery_is_green() {
