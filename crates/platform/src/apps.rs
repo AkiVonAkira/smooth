@@ -287,7 +287,7 @@ pub fn uninstall(r: &Remove) -> std::result::Result<bool, String> {
 
 const STEAM: &str = "steam://rungameid/";
 pub use crate::sources::steam::games as steam;
-use crate::sources::steam::steam_libs;
+pub(crate) use crate::sources::steam::steam_libs;
 
 fn item(id: &str) -> Result<IShellItem> {
     unsafe {
