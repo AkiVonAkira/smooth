@@ -2,6 +2,8 @@
 use super::bar::{limit, utc};
 use super::welcome::mark;
 use crate::ask::{Outcome, Who};
+mod batteries;
+
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
@@ -856,10 +858,7 @@ fn islands(l: &mut List) {
             );
         }
     }
-    l.toggle(tr("Batteries of devices"), "", cfg.status.devices, |c| c.status.devices ^= true);
-    if cfg.status.devices {
-        l.toggle(tr("Show percentages"), "", cfg.status.device_percent, |c| c.status.device_percent ^= true);
-    }
+    batteries::show(l);
     if !super::bar::opens_quick(st) {
         l.note(tr("Right-click the bar to open the quick settings."));
     }

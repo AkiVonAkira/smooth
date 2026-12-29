@@ -2,7 +2,7 @@
 //! controllers through XInput.
 use crate::Post;
 use smooth_core::peripherals::hidpp::{self, Question, Trouble, Words, LONG, SELF, SHORT};
-use smooth_core::peripherals::{pad, pad_name, tell_apart, Memory, Seen};
+use smooth_core::peripherals::{pad, pad_name, tell_apart, Memory, Pace, Seen};
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
@@ -20,10 +20,6 @@ use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 pub use smooth_core::peripherals::Reading;
 
-const EVERY: Duration = Duration::from_secs(60);
-/// A device that was just plugged in says more once it has settled, and a controller tells its battery only some time later.
-const SETTLED: Duration = Duration::from_millis(1500);
-const LATER: Duration = Duration::from_secs(15);
 /// How long one answer may take. They come within a few milliseconds, or never.
 const PATIENCE: Duration = Duration::from_millis(500);
 
@@ -36,12 +32,16 @@ pub enum Cmd {
 
 /// Reports whenever a battery has another level than before, or there are others.
 pub fn start(post: Post<Vec<Reading>>) -> Sender<Cmd> {
+    let mut memory = Memory::default();
+    worker(post, move || (look(&mut memory), memory.unheard))
+}
+/// `read` also tells whether somebody is there who has never answered.
+fn worker(post: Post<Vec<Reading>>, mut read: impl FnMut() -> (Vec<Reading>, bool) + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
     crate::util::thread("batteries", move || {
-        let mut memory = Memory::default();
         let (mut notice, mut last) = (None, vec![]);
-        let (mut next, mut fresh) = (Instant::now(), false);
+        let (mut next, mut pace) = (Instant::now(), Pace::default());
         loop {
             let cmd = match &notice {
                 Some(_) => rx.recv_timeout(next.saturating_duration_since(Instant::now())),
@@ -50,14 +50,14 @@ pub fn start(post: Post<Vec<Reading>>) -> Sender<Cmd> {
             match cmd {
                 Ok(Cmd::Watch(on)) if on != notice.is_some() => notice = on.then(|| Notice::new(&own)),
                 Ok(Cmd::Watch(_)) => {}
-                Ok(Cmd::Changed) => (next, fresh) = (Instant::now() + SETTLED, true),
+                Ok(Cmd::Changed) => next = Instant::now() + pace.changed(),
                 Err(RecvTimeoutError::Timeout) => {
-                    let now = look(&mut memory);
+                    let (now, unheard) = read();
                     if now != last {
                         last = now.clone();
                         post(now);
                     }
-                    next = Instant::now() + if std::mem::take(&mut fresh) { LATER } else { EVERY };
+                    next = Instant::now() + pace.read(unheard);
                 }
                 Err(RecvTimeoutError::Disconnected) => break,
             }
@@ -205,15 +205,21 @@ impl Port {
         write.write()?;
         first(&[&write], until)?;
         write.done()?;
-        loop {
-            // The mouse itself and other programs talk here as well.
-            let i = first(&reads.iter().collect::<Vec<_>>(), until)?;
-            if let Some(a) = reads[i].done().and_then(|report| q.answer(report)) {
-                return Some(a);
-            }
-            reads[i].read()?;
+        listen(&mut reads, &q, until)
+    }
+}
+/// Waits for the answer. The mouse itself and other programs talk here as well, and however much they say, it ends in time.
+fn listen(reads: &mut [Transfer], q: &Question, until: Instant) -> Option<std::result::Result<Words, Trouble>> {
+    while Instant::now() < until {
+        for r in reads.iter_mut().filter(|r| !r.under_way) {
+            r.read()?;
+        }
+        let i = first(&reads.iter().collect::<Vec<_>>(), until)?;
+        if let Some(a) = reads[i].done().and_then(|report| q.answer(report)) {
+            return Some(a);
         }
     }
+    None
 }
 
 /// Reading or writing that somebody else gets on with. A mouse that sleeps never answers, and simply reading would wait for
@@ -263,10 +269,10 @@ impl Drop for Transfer<'_> {
         }
     }
 }
-/// The first one that is done.
+/// The first one that is done. When the time is over, even that does not count any more.
 fn first(all: &[&Transfer], until: Instant) -> Option<usize> {
     let events: Vec<HANDLE> = all.iter().map(|t| *t.event).collect();
-    let left = until.saturating_duration_since(Instant::now()).as_millis() as u32;
+    let left = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())?.as_millis() as u32;
     let n = unsafe { WaitForMultipleObjects(&events, false, left) }.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
     (n < all.len()).then_some(n)
 }
@@ -336,6 +342,43 @@ mod tests {
         assert_eq!(short, path("VID_046D&PID_C547&MI_02&Col02", "8&1a2b3c4d&0&0001"));
         assert_ne!(short, path("VID_046D&PID_C547&MI_02&Col01", "8&5e6f7a8b&0&0000"), "a second one of the model");
         assert_eq!(path("VID_2DC8&PID_301C", "7&1&0&0000"), None);
+    }
+    /// A file has its report ready each time it is read, so what others say never ends here.
+    #[test]
+    fn a_stream_of_other_reports_does_not_hold_us_up() {
+        let path = std::env::temp_dir().join(format!("smooth-hidpp-{}", std::process::id()));
+        std::fs::write(&path, [SHORT.0, 2, 0, 0, 0, 0, 0]).unwrap();
+        let file = OpenOptions::new().read(true).custom_flags(FILE_FLAG_OVERLAPPED.0).open(&path).unwrap();
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let mut reads = [Transfer::new(&file, vec![0; SHORT.1]).unwrap()];
+            let q = Question { device: 1, feature: 0, function: 0, words: [0; 3] };
+            let since = Instant::now();
+            let answered = listen(&mut reads, &q, since + Duration::from_millis(100)).is_some();
+            let _ = tx.send((answered, since.elapsed()));
+        });
+        let (answered, time) = rx.recv_timeout(Duration::from_secs(5)).expect("it went on past the deadline");
+        // Less would mean that the stream had ended by itself.
+        assert!(!answered && time >= Duration::from_millis(100) && time < Duration::from_secs(1), "{time:?}");
+        let _ = std::fs::remove_file(path);
+    }
+    #[test]
+    fn a_sleeping_mouse_is_soon_reported() {
+        let (tx, rx) = channel();
+        let mouse = Reading { name: "Mouse".into(), percent: 67, ..Default::default() };
+        let (mut looks, said) = (0, mouse.clone());
+        let read = move || {
+            looks += 1;
+            if looks < 3 {
+                (vec![], true)
+            } else {
+                (vec![said.clone()], false)
+            }
+        };
+        let to = worker(std::sync::Arc::new(move |v| drop(tx.send(v))), read);
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "nobody watches");
+        to.send(Cmd::Watch(true)).unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), [mouse]);
     }
     /// XInput writes that much, whatever we expect.
     #[test]

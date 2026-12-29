@@ -89,7 +89,8 @@ fn main() {
                 println!("  in {:?}", t.elapsed());
                 let tx = peripherals::start(show("batteries"));
                 let _ = tx.send(peripherals::Cmd::Watch(true));
-                wait(1500);
+                // Enough for a mouse that has to wake up first.
+                wait(8000);
                 peripherals::pads().iter().enumerate().for_each(|(n, p)| println!("  controller {}: {p:?}", n + 1));
             }
             "power" => {

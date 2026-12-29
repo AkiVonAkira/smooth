@@ -412,10 +412,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Wifi)
         }
         "bluetooth" => What::Quick(Quick::Bluetooth),
-        "bluetooth-off" => {
-            (st.net.bluetooth, st.net.devices) = (Some(false), vec![]);
-            What::Quick(Quick::Bluetooth)
-        }
+        "bluetooth-off" => views::peripherals::without_bluetooth(st),
         "bluetooth-asked" => {
             st.net.asked = [(1, false, false), (2, true, false), (3, true, true)].map(|(n, connect, failed)| os::net::Asked { device: n, connect, failed }).into();
             What::Quick(Quick::Bluetooth)

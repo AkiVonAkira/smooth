@@ -28,8 +28,17 @@ fn shown(st: &State) -> Vec<&Reading> {
         vec![]
     }
 }
-/// How much higher they make the panel.
-pub fn height(st: &State) -> f32 {
+pub fn panel(st: &State) -> f32 {
+    const AROUND: f32 = 2.0 * 16.0 + 48.0 + 46.0;
+    const HIGHEST: f32 = 440.0;
+    const EMPTY: f32 = 150.0;
+    let list = match st.net.devices.len() {
+        n if n > 0 && st.net.bluetooth == Some(true) => n as f32 * ROW,
+        _ => EMPTY,
+    };
+    (AROUND + list).min(HIGHEST) + height(st)
+}
+fn height(st: &State) -> f32 {
     match shown(st).len() {
         0 => 0.0,
         n => TITLE + n as f32 * ROW,
@@ -54,6 +63,11 @@ pub fn section(ui: &mut Ui, a: &mut Rect) {
         ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
         ui.text(if d.charging { tr("Charging") } else { tr("Connected") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
     }
+}
+
+pub fn without_bluetooth(st: &mut State) -> What {
+    (st.net.bluetooth, st.net.devices) = (Some(false), vec![]);
+    What::Quick(Quick::Bluetooth)
 }
 
 #[cfg(test)]
@@ -84,11 +98,20 @@ mod tests {
         assert_eq!(wide(&st), none);
     }
     #[test]
-    fn the_panel_grows_with_them() {
+    fn the_panel_is_as_high_as_what_is_in_it() {
         let mut st = state();
-        assert_eq!(height(&st), 0.0);
+        let off = panel(&st);
         st.peripherals = smooth_core::peripherals::demo();
-        assert_eq!(height(&st), TITLE + 4.0 * ROW);
+        let ours = TITLE + 4.0 * ROW;
+        assert_eq!(panel(&st), off + ours);
+        st.net.bluetooth = Some(true);
+        assert_eq!(panel(&st), off + ours, "on, and nothing is paired");
+        let mut paired = |n: usize| {
+            st.net.devices = vec![Default::default(); n];
+            panel(&st) - ours
+        };
+        assert_eq!(paired(5) - paired(4), ROW);
+        assert_eq!([paired(20), paired(21)], [440.0; 2], "then it scrolls");
     }
     #[test]
     fn only_a_charging_battery_is_green() {

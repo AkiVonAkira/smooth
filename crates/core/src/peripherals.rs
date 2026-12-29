@@ -40,13 +40,12 @@ pub fn own<'a>(known: &[Bluetooth], ours: &'a [Reading]) -> impl Iterator<Item =
 
 /// A mouse, a keyboard, headphones and three controllers.
 const MOST: usize = 6;
-/// Those with a ring on the bar, in the shape of `bluetooth::rings`, so that what draws them stays as it is. Where there are
-/// too many, the fullest go.
-pub fn rings(known: &[Bluetooth], ours: &[Reading]) -> Vec<(Reading, u8)> {
+/// Those with a ring on the bar. Where there are too many, the fullest go.
+pub fn rings(known: &[Bluetooth], ours: &[Reading]) -> Vec<Reading> {
     let windows = known.iter().filter(|d| d.connected).filter_map(|d| Some(Reading { name: d.name.clone(), kind: d.kind, percent: d.battery?, ..Default::default() }));
-    let mut all: Vec<_> = windows.chain(own(known, ours).cloned()).map(|r| (r.percent, r)).map(|(v, r)| (r, v)).collect();
+    let mut all: Vec<_> = windows.chain(own(known, ours).cloned()).collect();
     while all.len() > MOST {
-        let fullest = (0..all.len()).max_by_key(|i| all[*i].1).unwrap_or(0);
+        let fullest = (0..all.len()).max_by_key(|i| all[*i].percent).unwrap_or(0);
         all.remove(fullest);
     }
     all
@@ -96,16 +95,64 @@ pub struct Seen {
 /// A mouse sleeps after a few minutes and then does not answer. Its ring stays for a while, or the bar would change its
 /// width every time.
 #[derive(Default)]
-pub struct Memory(Vec<(Seen, Instant)>);
+pub struct Memory {
+    kept: Vec<(Seen, Instant)>,
+    pub unheard: bool,
+}
 impl Memory {
     const KEEPS: Duration = Duration::from_secs(30 * 60);
 
     /// All that can be shown, in the order they were found. A place that is gone is forgotten.
     pub fn update(&mut self, seen: Vec<Seen>, now: Instant) -> Vec<Reading> {
         let awake = |unit: u32| unit != 0 && seen.iter().any(|s| s.unit == unit && s.reading.is_some());
-        let kept = |s: &Seen| self.0.iter().find(|(old, at)| old.place == s.place && !awake(old.unit) && now.duration_since(*at) < Self::KEEPS).cloned();
-        self.0 = seen.iter().filter_map(|s| if s.reading.is_some() { Some((s.clone(), now)) } else { kept(s) }).collect();
-        self.0.iter().filter_map(|(s, _)| s.reading.clone()).collect()
+        let kept = |s: &Seen| self.kept.iter().find(|(old, at)| old.place == s.place && !awake(old.unit) && now.duration_since(*at) < Self::KEEPS).cloned();
+        let all: Vec<_> = seen.iter().filter_map(|s| if s.reading.is_some() { Some((s.clone(), now)) } else { kept(s) }).collect();
+        self.unheard = all.len() < seen.len();
+        self.kept = all;
+        self.kept.iter().filter_map(|(s, _)| s.reading.clone()).collect()
+    }
+}
+
+/// How long to wait until they are read again.
+///
+/// The first question to a mouse that sleeps gets no answer in time, and maybe the next ones neither: its radio only listens
+/// now and then. Asked once a minute, it could stay unknown for as long as nobody moves it.
+pub struct Pace {
+    tries: u8,
+    fresh: bool,
+}
+impl Default for Pace {
+    fn default() -> Self {
+        Pace { tries: Self::TRIES, fresh: false }
+    }
+}
+impl Pace {
+    const TRIES: u8 = 15;
+    const AGAIN: Duration = Duration::from_secs(2);
+    const EVERY: Duration = Duration::from_secs(60);
+    /// A device that was just plugged in says more once it has settled, and a controller tells its battery only some time later.
+    const SETTLED: Duration = Duration::from_millis(1500);
+    const LATER: Duration = Duration::from_secs(15);
+
+    /// Something was plugged in or pulled out.
+    pub fn changed(&mut self) -> Duration {
+        *self = Pace { tries: Self::TRIES, fresh: true };
+        Self::SETTLED
+    }
+    /// They were read. `unheard`: somebody is there who has never answered.
+    pub fn read(&mut self, unheard: bool) -> Duration {
+        if unheard && self.tries > 0 {
+            self.tries -= 1;
+            return Self::AGAIN;
+        }
+        if !unheard {
+            self.tries = Self::TRIES;
+        }
+        if std::mem::take(&mut self.fresh) {
+            Self::LATER
+        } else {
+            Self::EVERY
+        }
     }
 }
 
@@ -129,8 +176,8 @@ mod tests {
     fn reading(name: &str, percent: u8) -> Reading {
         Reading { name: name.into(), kind: DeviceKind::Mouse, percent, ..Default::default() }
     }
-    fn names(all: &[(Reading, u8)]) -> Vec<&str> {
-        all.iter().map(|(r, _)| r.name.as_str()).collect()
+    fn names(all: &[Reading]) -> Vec<&str> {
+        all.iter().map(|r| r.name.as_str()).collect()
     }
 
     #[test]
@@ -139,9 +186,7 @@ mod tests {
         let mut ours: Vec<_> = [("mouse", 100), ("pad", 65), ("pad 2", 5)].map(|(n, v)| reading(n, v)).into();
         assert_eq!(names(&rings(&there, &ours)), ["buds", "keys", "mouse", "pad", "pad 2"]);
         ours.extend([reading("pad 3", 35), reading("pad 4", 100)]);
-        let all = rings(&there, &ours);
-        assert_eq!(names(&all), ["buds", "keys", "mouse", "pad", "pad 2", "pad 3"]);
-        assert!(all.iter().all(|(r, v)| r.percent == *v));
+        assert_eq!(names(&rings(&there, &ours)), ["buds", "keys", "mouse", "pad", "pad 2", "pad 3"]);
     }
     #[test]
     fn they_need_no_bluetooth() {
@@ -181,14 +226,26 @@ mod tests {
         assert!(Reading { rough: true, ..reading("a", 65) }.says().starts_with('~'));
     }
     #[test]
+    fn who_sleeps_is_asked_again_soon_but_not_for_ever() {
+        let mut p = Pace::default();
+        for _ in 0..Pace::TRIES {
+            assert_eq!(p.read(true), Pace::AGAIN);
+        }
+        assert_eq!([p.read(true), p.read(true), p.read(false)], [Pace::EVERY; 3]);
+        assert_eq!(p.read(true), Pace::AGAIN, "another one, after all have answered");
+        assert_eq!([p.changed(), p.read(false), p.read(false)], [Pace::SETTLED, Pace::LATER, Pace::EVERY]);
+    }
+    #[test]
     fn a_ring_stays_while_the_mouse_sleeps() {
         let start = Instant::now();
         let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
         let seen = |place: &str, unit, percent: Option<u8>| Seen { place: place.into(), unit, reading: percent.map(|p| reading("mouse", p)) };
         let mut m = Memory::default();
         assert_eq!(m.update(vec![seen("a1", 0, None)], at(0)), [], "never heard of it");
+        assert!(m.unheard);
         assert_eq!(m.update(vec![seen("a1", 7, Some(80))], at(1)), [reading("mouse", 80)]);
         assert_eq!(m.update(vec![seen("a1", 0, None)], at(20)), [reading("mouse", 80)]);
+        assert!(!m.unheard, "it sleeps, but its battery is known");
         assert_eq!(m.update(vec![seen("a1", 0, None)], at(40)), [], "switched off, more likely");
         assert_eq!(m.update(vec![seen("a1", 7, Some(79))], at(41)), [reading("mouse", 79)]);
         // On its cable it answers somewhere else, and its place at the receiver is silent.
