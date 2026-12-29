@@ -15,6 +15,7 @@ mod overlay;
 mod pick;
 mod programs;
 mod render;
+mod rolling;
 mod search;
 mod search_sources;
 mod start;

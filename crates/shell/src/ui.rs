@@ -237,6 +237,7 @@ impl PartialEq for Drawn {
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
+    pub digits: Vec<crate::rolling::Digit>,
     pub spots: Vec<Spot>,
     /// Full cells, including the spaces between shortcuts and the end of the last row.
     pub pin_cells: Vec<Rect>,
@@ -285,6 +286,7 @@ pub struct Ui<'a, 'p> {
     pub st: &'a State,
     pub c: Palette,
     pub out: Out,
+    pub roll: bool,
     pub ctx: Ctx,
     pub nest: crate::views::nest::Nest,
 }
@@ -309,7 +311,7 @@ pub enum Kind {
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
         p.mirror(st.rtl);
-        Ui { p, st, c: st.pal, out: Out::default(), ctx, nest: crate::views::nest::Nest::new(st) }
+        Ui { p, st, c: st.pal, out: Out::default(), roll: false, ctx, nest: crate::views::nest::Nest::new(st) }
     }
     /// What the view declared, where it really is on the page. Until then all places count from the side where one begins to
     /// read; whoever paints afterwards means the real ones too.
