@@ -27,6 +27,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | `bluetooth::rings` picks three rings, of Bluetooth devices only | Ours, `peripherals::rings`. Theirs is still there and tested, but nothing calls it. When they change how it picks, look whether ours should too |
 | The switch "Batteries of devices" only shows with Bluetooth, and its line below speaks of Bluetooth | Ours: always there, without that line |
 | `docs/DESIGN.md` says batteries at a receiver are not shown | Left as it is, so that it does not clash |
+| The version in `Cargo.toml` | Ours, see Release |
 
 ## Checks before every release
 
@@ -34,5 +35,6 @@ The commands are in fleet's `adopted.json`. Here: what each one catches, and fai
 
 ## Release
 
+The version has to be three plain numbers. `Version::parse` takes `0.7.1-kayzel.1` for no version at all, and then the program believes it is 0.0.0. So the last number is upstream's with two digits of ours behind it: `0.7.101` is our first build of 0.7.1, and `0.7.1012` would be the twelfth of 0.7.10. It is in `Cargo.toml` and `Cargo.lock`, and `smooth.exe --version` prints it.
 
 How it is published, how to read it back, and how to take a bad one back: not set up yet.
