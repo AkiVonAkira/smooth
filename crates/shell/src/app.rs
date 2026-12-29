@@ -2300,6 +2300,7 @@ impl App {
         keys::LOCKS.store(on && locks, Relaxed);
         if win_only || alt_tab || chord || on && (g.win_key || g.media_keys || clips || locks) {
             keys::start(self.link.post(Msg::Key));
+            keys::sync_win_hotkeys();
         } else {
             keys::stop();
         }
