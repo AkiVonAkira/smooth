@@ -47,6 +47,9 @@ pub fn clean_beside(exe: &Path) {
 }
 
 pub fn look(link: &Link) {
+    if !crate::fork::UPDATES {
+        return link.send(Msg::Release(Answer::Nothing));
+    }
     let link = link.clone();
     thread("update", move || {
         link.send(Msg::Release(match web::get(&format!("https://api.github.com/repos/{REPO}/releases/latest")) {

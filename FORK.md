@@ -18,6 +18,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | The percentage beside each ring, with a switch in the settings (on at first), and green while it is charged | `crates/shell/src/views/peripherals.rs`, the loop over `rings` in `views/bar.rs`, `device_percent` in `crates/core/src/config.rs` | `the_bar_has_a_ring_and_a_number_for_each`, `only_a_charging_battery_is_green`, picture: `bar` with `set=status.devices=true` |
 | "Batteries of devices" in the Bluetooth panel, also while Bluetooth is off | `section` and `height` in `crates/shell/src/views/peripherals.rs`, two lines in `views/quick.rs` | `the_panel_grows_with_them`, picture: `bluetooth` and `bluetooth-off` with `set=status.devices=true` |
 | The switch for the rings is there on a computer without Bluetooth | `crates/shell/src/views/settings.rs` | picture: `settings-islands` |
+| It never updates itself to a release of upstream | `crates/shell/src/fork.rs`, three lines at the top of `look` in `crates/shell/src/update.rs` | `no_release_of_upstream_is_looked_for` |
 
 ## Where upstream changed the same thing
 
