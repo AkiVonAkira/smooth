@@ -10,6 +10,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 
 | What a person sees | Where | Test |
 | --- | --- | --- |
+| Start converts units and currencies. Enter copies the answer. ECB rates refresh daily and expire after seven days. Cups and gallons use US measures. | `crates/core/src/convert.rs`, `crates/shell/src/search.rs` and `search_sources.rs` | `unit_families`, `ecb_dates_and_retries`, `conversion_copies_the_displayed_result`, pictures `start-units` and `start-currency` |
 | Start finds T3 Code threads updated in the last two days by title, then project. Open one or copy its link. | `crates/platform/src/agents.rs` and `sources/t3.rs`, `crates/shell/src/search_sources.rs` | `title_before_project`, `thread_time` |
 | Start opens recent Zed workspaces and Git projects in Zed, Explorer or Windows Terminal. Under Start, separate parent folders with semicolons. The list `search.projects_dirs` starts empty. | `crates/platform/src/sources/zed.rs`, `crates/shell/src/views/settings/sources.rs` and `search_sources.rs` | `workspace_roots`, `open_workspace_with_spaces`, `names_rank_between_apps_and_shortcuts` |
 | Start opens Obsidian notes by title or shows them in Explorer. Opening Start refreshes up to 20,000 names once a minute. | `crates/platform/src/sources/obsidian.rs` and `crates/shell/src/search_sources.rs` | `vault_locations`, `note_uri_encodes_vault_and_file` |

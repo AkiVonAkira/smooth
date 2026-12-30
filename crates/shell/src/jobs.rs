@@ -93,6 +93,7 @@ pub enum Msg {
     Icon(String, Option<Pixels>),
     /// The id and the name of an app that is gone, or what went wrong.
     Uninstalled(String, String, Result<(), String>),
+    Rates(smooth_core::convert::Rates),
     Sources(crate::search_sources::Index),
     Apps(Vec<os::apps::App>, Vec<os::apps::App>),
     /// Installed apps changed on this computer.

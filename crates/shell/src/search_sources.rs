@@ -81,6 +81,26 @@ pub struct Index {
     notes: Option<(Instant, Arc<[Item]>)>,
 }
 
+pub fn rates(link: &Link, current: &smooth_core::convert::Rates) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if !current.due(util::now()) || BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let link = link.clone();
+    util::thread("exchange rates", move || {
+        let file = util::data_dir().join("ecb-rates.json");
+        let mut rates: smooth_core::convert::Rates = smooth_core::store::load(&file);
+        let now = util::now();
+        if rates.due(now) {
+            rates.check(now, || smooth_platform::web::get_up_to("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml", 65536).ok());
+            let _ = smooth_core::store::save(&file, &rates);
+        }
+        link.send(Msg::Rates(rates));
+        BUSY.store(false, Ordering::Relaxed);
+    });
+}
+
 pub fn refresh(link: &Link, cfg: &SearchCfg, old: &mut Index) {
     if old.loading {
         return;

@@ -140,6 +140,13 @@ fn over(st: &State) -> Toast {
     Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Timer(false) }
 }
 
+fn start_query(st: &mut State, q: &str) {
+    st.selected = 0;
+    st.drafts.insert(Field::Search, TextBox::new(q));
+    st.field = Some(Field::Search);
+    st.results = crate::search::results(st, q);
+}
+
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
@@ -272,6 +279,18 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             d.aim(Some(if name == "start-new-folder" { Zone::Over(1) } else { Zone::Between(1) }), false);
             d.arm();
             st.pin_drag = Some(d);
+            What::Start
+        }
+        "start-units" | "start-currency" => {
+            let q = if name == "start-currency" {
+                let now = os::util::now();
+                let xml = format!("<Cube time=\x27{}\x27><Cube currency=\x27USD\x27 rate=\x272\x27/><Cube currency=\x27SEK\x27 rate=\x2721\x27/></Cube>", Date::of(now).key());
+                st.rates = smooth_core::convert::Rates::ecb(&xml, now).unwrap();
+                "20 usd in sek"
+            } else {
+                "5 km in mi"
+            };
+            start_query(st, q);
             What::Start
         }
         "start-sources" => {

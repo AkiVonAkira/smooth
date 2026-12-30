@@ -1772,6 +1772,11 @@ impl App {
                 });
                 self.say(tr("The pins are in Start now"), "");
             }
+            Msg::Rates(rates) => {
+                st.rates = rates;
+                self.refresh_search();
+                self.dirty |= topic::SEARCH;
+            }
             Msg::Sources(index) => {
                 st.sources = index;
                 self.refresh_search();
@@ -2794,6 +2799,7 @@ impl App {
         }
         match w {
             What::Start => {
+                crate::search_sources::rates(&self.link, &self.st.rates);
                 crate::search_sources::refresh(&self.link, &self.st.cfg.search, &mut self.st.sources);
                 self.st.start_folder = None;
                 self.st.drafts.insert(Field::Search, TextBox::default());

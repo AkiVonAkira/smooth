@@ -152,6 +152,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             quickadd::Sum::Days(n) => (smooth_core::i18n::plural(n, "day", "days"), q.to_string(), n.to_string()),
         };
         v.push(hit(&title, &sub, IconRef::Glyph(g::CALENDAR), tr("Result"), Act::Copy(copy), 1000));
+    } else if let Some(answer) = smooth_core::convert::convert(q, &st.rates, smooth_platform::util::now(), comma) {
+        v.push(hit(&answer, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(answer.clone()), 1000));
     } else if let Some(x) = calc::eval(q, comma, smooth_platform::util::thousand_points()) {
         let s = calc::show(x, comma);
         v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
@@ -272,6 +274,12 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn conversion_copies_the_displayed_result() {
+        let h = results(&state(), "1 km in m").remove(0);
+        assert_eq!(h.title, "1000 m");
+        assert!(matches!(h.act,Act::Copy(s) if s==h.title));
     }
     #[test]
     fn the_obvious_answer_comes_first() {
