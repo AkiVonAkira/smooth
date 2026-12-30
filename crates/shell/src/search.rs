@@ -148,15 +148,51 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     h
 }
 
-pub fn local(query: &str) -> Option<&str> {
+pub enum Local<'a> {
+    Emoji(&'a str),
+    Clips(&'a str),
+}
+
+pub fn local(query: &str) -> Option<Local<'_>> {
     let q = query.trim_start();
-    q.strip_prefix(':').or_else(|| q.split_once(char::is_whitespace).filter(|(prefix, _)| prefix.eq_ignore_ascii_case("emoji")).map(|(_, words)| words))
+    if let Some(name) = q.strip_prefix(':') {
+        return Some(Local::Emoji(name));
+    }
+    let (prefix, words) = q.split_once(char::is_whitespace)?;
+    if prefix.eq_ignore_ascii_case("emoji") {
+        Some(Local::Emoji(words))
+    } else if prefix.eq_ignore_ascii_case("clip") {
+        Some(Local::Clips(words))
+    } else {
+        None
+    }
+}
+
+fn clipboard(st: &State, words: &str) -> Vec<Hit> {
+    if !st.cfg.feeds.clipboard {
+        return vec![];
+    }
+    st.stash
+        .find(words, smooth_core::stash::Sort::All)
+        .into_iter()
+        .take(crate::views::start::ROWS)
+        .filter_map(|id| {
+            let item = st.stash.get(id)?;
+            let title = crate::views::clips::title(item);
+            let ago = crate::views::home::ago(st, item.at);
+            let mut h = hit(&title, &ago, IconRef::Clip(id), tr("Clipboard"), Act::Paste(id), 1000);
+            h.more.push((g::COPY, tr("Only copy"), Act::StashCopy(id)));
+            Some(h)
+        })
+        .collect()
 }
 
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
-    if let Some(words) = local(query) {
-        return emoji::results(words);
+    match local(query) {
+        Some(Local::Emoji(words)) => return emoji::results(words),
+        Some(Local::Clips(words)) => return clipboard(st, words),
+        None => {}
     }
     let q = query.trim();
     if q.is_empty() {
@@ -284,7 +320,7 @@ pub fn sort(v: &mut [Hit]) {
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
-    if !v.is_empty() {
+    if !v.is_empty() && local(query).is_none() {
         v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
         sort(&mut v);
     }
@@ -299,6 +335,25 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn clipboard_queries_use_stash_order_and_paste_ids() {
+        use smooth_core::stash::StashKind;
+        let mut st = state();
+        for text in ["blue folder", "blue ink", "the blue sample folder"] {
+            st.stash.push(StashKind::Text(text.into()), 12, None);
+        }
+        let first = st.stash.items[0].id;
+        let hits = results(&st, "clip folder blue");
+        assert_eq!(hits.len(), 2);
+        assert!(matches!(hits[0].act,Act::Paste(id) if id==first));
+        assert!(matches!(hits[0].more[0].2,Act::StashCopy(id) if id==first));
+        assert_eq!(refresh(&st, "CLIP folder blue", &hits)[0].title, "the blue sample folder");
+        assert!(results(&st, "clip missing").is_empty());
+        assert_eq!(results(&st, "clip ").len(), 3);
+        assert!(local("clipboard").is_none());
+        st.cfg.feeds.clipboard = false;
+        assert!(results(&st, "clip blue").is_empty());
     }
     #[test]
     fn emoji_prefixes_stay_local() {

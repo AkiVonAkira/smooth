@@ -169,6 +169,9 @@ impl App {
         }
         if self.panel() == Some(&What::Clips) {
             self.list_clips();
+        } else if self.panel() == Some(&What::Start) && matches!(crate::search::local(self.st.draft(Field::Search)), Some(crate::search::Local::Clips(_))) {
+            self.refresh_search();
+            self.dirty |= topic::SEARCH;
         }
         self.unsaved.stash = true;
         self.after(Tick::Save, 500);

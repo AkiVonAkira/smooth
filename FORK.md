@@ -10,6 +10,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 
 | What a person sees | Where | Test |
 | --- | --- | --- |
+| Type `clip ` and words in Start to search the clipboard history. Enter pastes the selected item. | `crates/shell/src/search.rs`, `clips.rs` and `views/start.rs` | `clipboard_queries_use_stash_order_and_paste_ids`, picture `start-clips` |
 | Type `:fire` or `emoji fire` in Start to paste an emoji into the previous window or copy it. English short names are built in. | `crates/shell/src/search/emoji.rs`, `emoji.txt` and `clips.rs` | `short_names`, `emoji_prefixes_stay_local`, picture `start-emoji` |
 | Start asks before restarting, shutting down, signing out or emptying the Recycle Bin. Release Enter and press it again to confirm. | `crates/shell/src/search.rs`, `input.rs`, `win.rs` and `views/menu.rs` | `commands_ask_before_data_can_be_lost`, pictures `start-command` and `start-confirm` |
 | Start matches window titles and app names across monitors and virtual desktops. Enter switches to the selected window. | `crates/shell/src/app.rs` and `search.rs` | `windows_by_title_or_owner`, picture `start-windows` |

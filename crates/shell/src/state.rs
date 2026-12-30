@@ -415,6 +415,7 @@ pub enum Act {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum IconRef {
+    Clip(u64),
     Emoji(&'static str),
     Glyph(char),
     App(String),

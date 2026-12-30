@@ -281,6 +281,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pin_drag = Some(d);
             What::Start
         }
+        "start-clips" => {
+            let now = os::util::now();
+            for (text, age) in [("Harbour map", 3600), ("Harbour office opens at eight", 540), ("Harbour ferry schedule", 90)] {
+                st.stash.push(StashKind::Text(text.into()), now - age, None);
+            }
+            start_query(st, "clip harbour");
+            What::Start
+        }
         "start-emoji" => {
             start_query(st, ":fire");
             What::Start
