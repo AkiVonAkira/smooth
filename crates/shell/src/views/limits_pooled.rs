@@ -138,7 +138,7 @@ pub fn body(ui: &mut Ui) {
         a.cut_top(GAP);
         match st.limits_drag.as_ref().filter(|d| d.driver == p.driver) {
             Some(d) => {
-                ui.p.fill(r, 16.0, ui.c.track.alpha(ui.c.track.a * 0.5));
+                ui.p.fill(r, ui.shape(r, 16.0), ui.c.track.alpha(ui.c.track.a * 0.5));
                 held = Some((p, r, d.top));
             }
             None => card(ui, r, p, now, pools.len() > 1),
@@ -147,13 +147,14 @@ pub fn body(ui: &mut Ui) {
     let below = a;
     if let Some((p, r, top)) = held {
         let r = rect(r.x, whole.y + top.clamp(0.0, (below.y - GAP - whole.y - r.h).max(0.0)), r.w, r.h);
+        let round = ui.shape(r, 16.0);
         for i in 1..=6 {
             let by = i as f32 * 1.5;
-            ui.p.fill(rect(r.x - by, r.y - by + 3.0, r.w + 2.0 * by, r.h + 2.0 * by), 16.0 + by, Color::BLACK.alpha(0.05));
+            ui.p.fill(rect(r.x - by, r.y - by + 3.0, r.w + 2.0 * by, r.h + 2.0 * by), round + by, Color::BLACK.alpha(0.05));
         }
-        ui.p.fill(r, 16.0, ui.c.solid.alpha(1.0));
+        ui.p.fill(r, round, ui.c.solid.alpha(1.0));
         card(ui, r, p, now, true);
-        ui.p.stroke(r, 16.0, 1.0, ui.c.text.alpha(0.18));
+        ui.p.stroke(r, round, 1.0, ui.c.text.alpha(0.18));
     }
     for n in st.found.pools.notices(&pools) {
         ui.text(n, a.cut_top(LINE).inset(4.0, 0.0), 11.5, 400, ui.c.faint);

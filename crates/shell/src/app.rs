@@ -1115,7 +1115,8 @@ impl App {
                     _ => Audience::Nobody,
                 };
                 jobs::limits(&self.link, &self.st.cfg.ai, by);
-                self.after(Tick::Limits, if self.st.cfg.bar.zone(Island::Ai).is_some() { 60_000 } else { 600_000 });
+                let usual = if self.st.cfg.bar.zone(Island::Ai).is_some() { 60_000 } else { 600_000 };
+                self.after(Tick::Limits, crate::t3limits::wait(&self.st.cfg.ai, by, usual));
             }
             Tick::Agents => {
                 Maker::ALL.into_iter().for_each(|by| self.look_at_agents(by));

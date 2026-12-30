@@ -1,5 +1,6 @@
 //! Asks T3 Code for the limits of all accounts it knows, with its own command `t3 usage limits`, and the hubs behind it for the names of the
 //! plans. T3 Code answers from what it has read already; Smooth sees percentages and times, and addresses only to make initials of them.
+use crate::ask::Audience;
 use crate::jobs::{Found, Link, Msg};
 use crate::state::State;
 use smooth_core::config::Ai;
@@ -83,6 +84,17 @@ pub fn pool(cfg: &Ai, all: &mut Vec<Plan>, found: &mut Found) {
     (*all, found.pools) = board(std::mem::take(all), report, &m.plans, now);
 }
 
+/// How many milliseconds until the limits are looked at again. `usual`: if there were an answer. Without one it is asked again as soon as it may be.
+pub fn wait(cfg: &Ai, by: Audience, usual: u64) -> u64 {
+    wait_in(&MEMORY, cfg, by, usual, util::now())
+}
+fn wait_in(memory: &Mutex<Memory>, cfg: &Ai, by: Audience, usual: u64, now: i64) -> u64 {
+    let m = memory.lock().unwrap();
+    let next = m.at.filter(|_| cfg.t3 && by != Audience::Nobody && m.trouble.is_some()).map(|at| at + AGAIN - now);
+    // If it may be asked already, that is what happens now, and what comes of it is told.
+    next.filter(|s| *s > 0).map_or(usual, |s| usual.min((s as u64 + 1) * 1000))
+}
+
 /// Somebody begins or ends to look. When nobody does any more, a question that still runs is ended.
 pub fn watch(on: bool) {
     WATCHED.store(on, Ordering::Relaxed);
@@ -100,12 +112,13 @@ enum Answer {
     Unwanted,
 }
 /// How to ask and whether somebody looks, so that a test can say so.
-struct World<W: Fn() -> bool, R: Fn() -> Answer, F: Fn(&str) -> Option<Plans>, T: Fn()> {
+struct World<W: Fn() -> bool, R: Fn() -> Answer, F: Fn(&str) -> Option<String>, T: Fn(), N: Fn() -> i64> {
     watched: W,
     run: R,
     fetch: F,
     /// There are new numbers already, and more to come.
     tell: T,
+    now: N,
 }
 
 /// Asks again if it is time to and somebody would see the answer. `true` if there is something new to tell.
@@ -118,26 +131,14 @@ pub fn ask(link: &Link, cfg: &Ai) -> bool {
         keep(&MEMORY);
         link.send(Msg::MoreLimits);
     };
-    let new = ask_in(&MEMORY, cfg, World { watched, run, fetch, tell });
+    let new = ask_in(&MEMORY, cfg, World { watched, run, fetch: |url: &str| web::get(url).ok(), tell, now: util::now });
     if new {
         keep(&MEMORY);
     }
     new
 }
-/// The plans and offers of a hub, and the resets it knows of. One of the two is worth having as well.
-fn fetch(url: &str) -> Option<Plans> {
-    let plans = Plans::read(&web::get(url).ok()?);
-    let resets = web::get(&Plans::resets_of(url)).ok().and_then(|t| Plans::read_resets(&t));
-    match (plans, resets) {
-        (Some(mut p), Some(r)) => {
-            p.add(r);
-            Some(p)
-        }
-        (p, r) => p.or(r),
-    }
-}
-fn ask_in(memory: &Mutex<Memory>, cfg: &Ai, world: World<impl Fn() -> bool, impl Fn() -> Answer, impl Fn(&str) -> Option<Plans>, impl Fn()>) -> bool {
-    let now = util::now();
+fn ask_in(memory: &Mutex<Memory>, cfg: &Ai, world: World<impl Fn() -> bool, impl Fn() -> Answer, impl Fn(&str) -> Option<String>, impl Fn(), impl Fn() -> i64>) -> bool {
+    let now = (world.now)();
     let before = {
         let mut m = memory.lock().unwrap();
         if !cfg.t3 {
@@ -163,8 +164,9 @@ fn ask_in(memory: &Mutex<Memory>, cfg: &Ai, world: World<impl Fn() -> bool, impl
             // The last good one stays.
             Answer::Bad(why) => {
                 m.at = Some(now - AGAIN + RETRY);
-                // Only the settings show it.
-                return m.trouble.replace(why.clone()) != Some(why);
+                m.trouble = Some(why);
+                // The settings show it, and whoever is told sets the clock for the next try, see `wait`.
+                return true;
             }
             Answer::Unwanted => {
                 m.at = before;
@@ -173,7 +175,7 @@ fn ask_in(memory: &Mutex<Memory>, cfg: &Ai, world: World<impl Fn() -> bool, impl
             }
         };
         let hubs = report.hubs.clone();
-        (m.report, m.trouble) = (Some((util::now(), report)), None);
+        (m.report, m.trouble) = (Some(((world.now)(), report)), None);
         if hubs.is_empty() || !(world.watched)() || within(PLANS, m.plans_at, now) {
             return true;
         }
@@ -182,17 +184,22 @@ fn ask_in(memory: &Mutex<Memory>, cfg: &Ai, world: World<impl Fn() -> bool, impl
     };
     // A hub may take its time; the numbers are there already.
     (world.tell)();
-    let answers: Vec<Plans> = hubs.iter().filter(|_| (world.watched)()).filter_map(|url| (world.fetch)(url)).collect();
-    if answers.is_empty() {
-        if !(world.watched)() {
-            memory.lock().unwrap().plans_at = None;
-        }
-        return false;
+    // A hub may know of the plans and not of the resets, or the other way round.
+    let all = |address: fn(&str) -> String, read: fn(&str) -> Option<Plans>| {
+        let answers = hubs.iter().filter(|_| (world.watched)()).filter_map(|url| read(&(world.fetch)(&address(url))?));
+        answers.reduce(|mut a, b| {
+            a.add(b);
+            a
+        })
+    };
+    let (plans, resets) = (all(str::to_string, Plans::read), all(Plans::resets_of, Plans::read_resets));
+    let none = plans.is_none() && resets.is_none();
+    let mut m = memory.lock().unwrap();
+    if (plans.is_none() || resets.is_none()) && !(world.watched)() {
+        m.plans_at = None;
     }
-    let mut plans = Plans::default();
-    answers.into_iter().for_each(|p| plans.add(p));
-    memory.lock().unwrap().plans = plans;
-    true
+    m.plans.renew(plans, resets);
+    !none
 }
 
 fn run(exe: &Path, wanted: impl Fn() -> bool) -> Answer {
@@ -320,7 +327,7 @@ mod tests {
             times.set(times.get() + 1);
             run()
         };
-        (ask_in(m, &cfg(), World { watched: || looks.get(), run, fetch: |_| None, tell: || {} }), times.get())
+        (ask_in(m, &cfg(), World { watched: || looks.get(), run, fetch: |_| None, tell: || {}, now: util::now }), times.get())
     }
     fn good() -> Answer {
         Answer::Good(Report::read(SEEN).unwrap())
@@ -379,9 +386,39 @@ mod tests {
             assert_eq!((m.report.as_ref().map(|r| r.1.accounts.len()), m.trouble.as_deref()), (Some(5), Some("it said nothing")));
         }
         m.lock().unwrap().at = None;
-        assert_eq!(asked(&m, &looks, bad), (false, 1), "nothing new");
+        assert_eq!(asked(&m, &looks, bad), (true, 1), "or nobody would set the clock for the next try");
         m.lock().unwrap().at = None;
         assert!(asked(&m, &looks, good).0 && m.lock().unwrap().trouble.is_none());
+    }
+    /// The timer of the main loop: `Tick::Limits` sets it with `wait`, and `Msg::MoreLimits` to a second from now if that is sooner.
+    fn questions(by: Audience, usual: u64, until: i64, run: impl Fn(i64) -> Answer) -> Vec<i64> {
+        let (m, clock, all) = (Mutex::new(Memory::NEW), Cell::new(1_000_000), RefCell::new(vec![]));
+        let start = clock.get();
+        while clock.get() - start <= until {
+            let mut next = clock.get() * 1000 + wait_in(&m, &cfg(), by, usual, clock.get()) as i64;
+            let run = || {
+                all.borrow_mut().push(clock.get() - start);
+                // It takes a while.
+                clock.set(clock.get() + 3);
+                run(clock.get() - start)
+            };
+            if ask_in(&m, &cfg(), World { watched: || by != Audience::Nobody, run, fetch: |_| None, tell: || {}, now: || clock.get() }) {
+                next = next.min(clock.get() * 1000 + 1000);
+            }
+            clock.set((next + 999) / 1000);
+        }
+        all.into_inner()
+    }
+    #[test]
+    fn the_clock_is_set_for_the_next_try_when_there_was_no_answer() {
+        let bad = |_| Answer::Bad("no".into());
+        assert_eq!(questions(Audience::Panel, 600_000, 200, bad), [0, 61, 122, 183]);
+        let on_bar = questions(Audience::Bar, 60_000, 200, bad);
+        assert!(on_bar.len() >= 3 && on_bar.windows(2).all(|w| (60..=65).contains(&(w[1] - w[0]))), "{on_bar:?}");
+        assert_eq!(questions(Audience::Nobody, 600_000, 2000, bad), [0; 0]);
+        let later = |t| if t < 100 { Answer::Bad("no".into()) } else { good() };
+        assert_eq!(questions(Audience::Panel, 600_000, 900, later)[..3], [0, 61, 122]);
+        assert!(questions(Audience::Panel, 600_000, 900, later)[3] > 700);
     }
     #[test]
     fn a_program_that_does_not_answer_says_why() {
@@ -430,6 +467,36 @@ mod tests {
         none.open(|| None);
         assert!(none.report.is_none());
     }
+    fn hub(url: &str) -> Option<String> {
+        Some(if url.ends_with("/fork/t3-resets") { include_str!("../../core/tests/t3/resets.json") } else { include_str!("../../core/tests/t3/plans.json") }.into())
+    }
+    #[test]
+    fn plans_and_resets_are_asked_for_apart() {
+        // T3 Code itself says nothing of the resets of Claude.
+        let json = SEEN.replacen("\"resetCredits\"", "\"was\"", 1);
+        let run = || {
+            let mut r = Report::read(&json).unwrap();
+            r.add_hubs(include_bytes!("../../core/tests/t3/settings.json").as_slice());
+            Answer::Good(r)
+        };
+        let m = Mutex::new(Memory::NEW);
+        let ask = |fetch: &dyn Fn(&str) -> Option<String>| {
+            (m.lock().unwrap().at, m.lock().unwrap().plans_at) = (None, None);
+            let new = ask_in(&m, &cfg(), World { watched: || true, run, fetch, tell: || {}, now: util::now });
+            let m = m.lock().unwrap();
+            let (bar, b) = board(vec![], m.report.as_ref().map(|r| &r.1), &m.plans, util::now());
+            (new, bar[0].spare, b.promotions.len(), b.accounts[0].capacity)
+        };
+        let only = |end: &'static str| move |url: &str| hub(url).filter(|_| url.ends_with(end));
+        // 404 for the plans.
+        assert_eq!(ask(&only("resets")), (true, 1, 0, None));
+        // The other way round, what was known stays.
+        assert_eq!(ask(&only("plans")), (true, 1, 3, Some(5.0)));
+        assert_eq!(ask(&only("resets")), (true, 1, 3, Some(5.0)));
+        assert_eq!(ask(&|_| None), (false, 1, 3, Some(5.0)));
+        // One answer that makes no sense is as good as none.
+        assert_eq!(ask(&|url| if url.ends_with("plans") { Some("404".into()) } else { hub(url) }), (true, 1, 3, Some(5.0)));
+    }
     #[test]
     fn a_hub_is_asked_only_if_it_has_an_address_and_somebody_looks() {
         let ask = |origin: &str, looks: [bool; 3]| {
@@ -438,16 +505,16 @@ mod tests {
             let watched = || looks[(at.replace(at.get() + 1)).min(2)];
             let fetch = |url: &str| {
                 urls.borrow_mut().push(url.to_string());
-                Plans::read(include_str!("../../core/tests/t3/plans.json"))
+                hub(url)
             };
-            ask_in(&m, &cfg(), World { watched, run: || Report::read(&json).map_or(Answer::Bad(String::new()), Answer::Good), fetch, tell: || {} });
+            ask_in(&m, &cfg(), World { watched, run: || Report::read(&json).map_or(Answer::Bad(String::new()), Answer::Good), fetch, tell: || {}, now: util::now });
             let m = m.into_inner().unwrap();
             assert!(looks[2] || m.plans_at.is_none(), "it is asked the next time");
             (urls.into_inner(), m.plans.promotions.len())
         };
         let origin = ",\"origin\":\"http://hub.example:8080\"";
         assert_eq!(ask("", [true; 3]), (vec![], 0));
-        assert_eq!(ask(origin, [true; 3]), (vec!["http://hub.example:8080/fork/t3-plans".to_string()], 3));
+        assert_eq!(ask(origin, [true; 3]), (["plans", "resets"].map(|w| format!("http://hub.example:8080/fork/t3-{w}")).into(), 3));
         assert_eq!(ask(origin, [true, true, false]), (vec![], 0), "closed while it was asked");
     }
     #[test]
@@ -460,14 +527,14 @@ mod tests {
         };
         let fetch = |url: &str| {
             urls.borrow_mut().push(url.to_string());
-            Plans::read(include_str!("../../core/tests/t3/plans.json"))
+            hub(url)
         };
-        let ask = || ask_in(&m, &cfg(), World { watched: || true, run, fetch, tell: || {} });
+        let ask = || ask_in(&m, &cfg(), World { watched: || true, run, fetch, tell: || {}, now: util::now });
         assert!(ask() && m.lock().unwrap().plans.promotions.len() == 3);
         // Five minutes later there are new limits, but the plans are good for ten.
         m.lock().unwrap().at = None;
         assert!(ask());
-        assert_eq!(*urls.borrow(), ["https://hub.example/fork/t3-plans"]);
+        assert_eq!(*urls.borrow(), ["https://hub.example/fork/t3-plans", "https://hub.example/fork/t3-resets"]);
     }
     #[test]
     #[ignore = "needs T3 Code, and that it runs"]
