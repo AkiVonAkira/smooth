@@ -401,6 +401,17 @@ pub fn monitor_names() -> HashMap<String, MonitorName> {
     }
     out
 }
+fn caret_point(r: RECT) -> Option<POINT> {
+    (r.right > r.left && r.bottom > r.top).then_some(POINT { x: r.left, y: r.bottom })
+}
+
+#[test]
+fn empty_caret_uses_pointer() {
+    assert!(caret_point(RECT::default()).is_none());
+    assert!(caret_point(RECT { left: 3, right: 3, top: 5, bottom: 20 }).is_none());
+    assert_eq!(caret_point(RECT { left: 3, right: 4, top: 5, bottom: 20 }), Some(POINT { x: 3, y: 20 }));
+}
+
 pub fn caret() -> Option<(i32, i32)> {
     unsafe {
         let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
@@ -408,8 +419,16 @@ pub fn caret() -> Option<(i32, i32)> {
         if info.hwndCaret.is_invalid() {
             return None;
         }
-        let mut p = POINT { x: info.rcCaret.left, y: info.rcCaret.bottom };
-        ClientToScreen(info.hwndCaret, &mut p).ok().ok()?;
+        let mut p = caret_point(info.rcCaret)?;
+        let previous = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(info.hwndCaret));
+        if previous.0.is_null() {
+            return None;
+        }
+        let mapped = ClientToScreen(info.hwndCaret, &mut p);
+        if SetThreadDpiAwarenessContext(previous).0.is_null() || !mapped.as_bool() {
+            return None;
+        }
+        LogicalToPhysicalPointForPerMonitorDPI(Some(info.hwndCaret), &mut p).ok().ok()?;
         Some((p.x, p.y))
     }
 }

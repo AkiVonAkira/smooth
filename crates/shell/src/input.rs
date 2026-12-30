@@ -1771,12 +1771,7 @@ impl App {
     pub fn key(&mut self, k: keys::Key) {
         use keys::Key;
         let toggle = |a: &mut App, w: What, any: bool| {
-            let locate = |(x, y)| {
-                let s = a.screen(util::monitor_at(x, y))?;
-                let m = &s.m;
-                (x >= m.x && y >= m.y && x < m.x + m.w && y < m.y + m.h).then(|| (m.id, s.point(x - m.x, y - m.y)))
-            };
-            let at = if w == What::Clips && a.st.cfg.general.clips_at_caret { util::caret().and_then(locate).or_else(|| util::pointer().and_then(locate)) } else { None };
+            let at = if w == What::Clips && a.st.cfg.general.clips_at_caret { locate_clips(a.screens.iter().map(|s| (&s.m, s.scale)), util::caret(), util::pointer) } else { None };
             let here = at.map_or_else(|| a.here(), |p| p.0);
             let show = |a: &mut App| {
                 a.st.clips_at = at.map(|p| p.1);
@@ -2387,6 +2382,14 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
+fn locate_clips<'a>(screens: impl Iterator<Item = (&'a util::Monitor, f32)> + Clone, caret: Option<(i32, i32)>, pointer: impl FnOnce() -> Option<(i32, i32)>) -> Option<(isize, (f32, f32))> {
+    let locate = |(x, y)| {
+        let (m, scale) = screens.clone().find(|(m, _)| x >= m.x && y >= m.y && x < m.x + m.w && y < m.y + m.h)?;
+        Some((m.id, ((x - m.x) as f32 / scale, (y - m.y) as f32 / scale)))
+    };
+    caret.and_then(locate).or_else(|| pointer().and_then(locate))
+}
+
 /// What a key for a panel does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
@@ -2426,6 +2429,16 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn clips_prefer_caret_then_pointer_then_bar() {
+        let m = util::Monitor { id: 7, name: String::new(), x: -1920, y: -120, w: 1920, h: 1080, scale: 1.5, primary: false };
+        let screens = [(&m, m.scale)].into_iter();
+        let pointer = || Some((-1620, 180));
+        assert_eq!(locate_clips(screens.clone(), Some((-1770, 30)), pointer), Some((7, (100., 100.))));
+        assert_eq!(locate_clips(screens.clone(), None, pointer), Some((7, (200., 200.))));
+        assert_eq!(locate_clips(screens.clone(), Some((0, 0)), pointer), Some((7, (200., 200.))));
+        assert_eq!(locate_clips(screens, None, || None), None);
+    }
     #[test]
     fn a_whole_window_shows_after_a_rest_and_changes_at_once() {
         assert_eq!(peek_change(None, Some(1), true), Peek::Wait);
