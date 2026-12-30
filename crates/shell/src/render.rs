@@ -335,6 +335,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Switcher
         }
         "windows" => What::Windows("Notes".into()),
+        // One maximized on an ultrawide screen, alone or beside others.
+        "windows-wide" | "windows-mixed" => {
+            st.wins.retain(|w| name == "windows-mixed" || w.hwnd <= 61);
+            st.shapes = [(61, (3440.0, 1440.0)), (62, (1920.0, 1080.0)), (63, (1080.0, 1920.0))].into();
+            What::Windows("Notes".into())
+        }
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
             st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
@@ -822,8 +828,8 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         if let Some(r) = out.caret {
             p.fill(r, 0.8, st.pal.accent);
         }
-        for (_, r) in &out.thumbs {
-            p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
+        for (h, r) in &out.thumbs {
+            p.fill_gradient(views::previews_wide::filled(st, *h, *r), 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
         }
         if let Some((r, h)) = out.body {
             p.clip(r);

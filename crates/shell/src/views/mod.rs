@@ -6,6 +6,7 @@ pub mod marks;
 pub mod menu;
 pub mod note;
 pub mod peripherals;
+pub mod previews_wide;
 pub mod quick;
 pub mod settings;
 pub mod start;
