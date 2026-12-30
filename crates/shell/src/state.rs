@@ -797,6 +797,7 @@ pub struct State {
     pub installed: bool,
     /// How far the settings were moved from the middle of the screen.
     pub settings_at: (f32, f32),
+    pub clips_at: Option<(f32, f32)>,
 }
 
 /// A screen, as the settings list it.
@@ -978,6 +979,7 @@ impl State {
             autostart: false,
             installed: false,
             settings_at: (0.0, 0.0),
+            clips_at: None,
         }
     }
     /// Whether things move, or are where they belong at once.

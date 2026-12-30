@@ -67,7 +67,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 }
 /// Whether a panel that could grow out of an island opens beside the bar instead. Start can do so on its own.
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(w).is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
+    panel_owner(w).is_some() && (st.cfg.bar.floats() || *w == What::Clips && st.clips_at.is_some() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
 }
 
 /// The island that normally expands, even when the panel is set to float.
@@ -97,6 +97,9 @@ pub fn arrange(st: &State, sh: &Shared, ctx: &mut Ctx, open: Option<&Panel>, gro
 /// Where something goes that is open. `apps`: their island, if its icons get larger under the pointer.
 pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>) -> Rect {
     let s = views::size(st, sh, ctx, &p.what);
+    if let (What::Clips, Some((x, y))) = (&p.what, st.clips_at) {
+        return layout::at(st, ctx, x, y, s);
+    }
     match &p.what {
         What::Settings(_) => layout::aside(ctx, s, st.settings_at).0,
         What::Switcher if st.cfg.switcher.place == SwitcherAt::Bar => {
@@ -1599,6 +1602,23 @@ mod tests {
         // If the preview device is lost (`shown == false`), a refresh schedules recovery immediately.
         assert_eq!(plan_thumbs(&a, false, None, &[], t0 + Duration::from_secs(5), delay), ThumbPlan::Wait(t0 + Duration::from_secs(5) + delay));
         assert_eq!(plan_thumbs(&[], false, Some(t0 + delay), &a, t0, delay), ThumbPlan::Clear);
+    }
+    #[test]
+    fn clips_follow_the_caret_without_leaving_the_screen() {
+        let sh = Gfx::fonts().unwrap();
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let ctx = Ctx { apps: 0, monitor: 1, w: 1366., h: 768. };
+        let p = Panel { what: What::Clips, monitor: 1, from: Rect::default() };
+        for point in [(180., 140.), (1365., 767.), (0., 0.)] {
+            st.clips_at = Some(point);
+            assert_eq!(grows_from(&st, &p.what), None);
+            let r = place_of(&st, &sh, ctx, &p, None);
+            assert!(r.x >= 0. && r.y >= 0. && r.right() <= ctx.w && r.bottom() <= ctx.h);
+            if point.0 == 180. {
+                assert_eq!((r.x, r.y), point);
+            }
+        }
     }
     #[test]
     fn floating_panels_leave_their_islands_in_place() {

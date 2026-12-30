@@ -419,6 +419,7 @@ pub struct General {
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
     pub clips_chord: String,
+    pub clips_at_caret: bool,
     /// Win+S opens our search, not that of Windows.
     pub search_key: bool,
     pub clock: Clock,
@@ -1101,6 +1102,7 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             clips_chord: String::new(),
+            clips_at_caret: false,
             search_key: true,
             clock: Clock::Auto,
             week: Week::Auto,

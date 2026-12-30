@@ -1771,17 +1771,27 @@ impl App {
     pub fn key(&mut self, k: keys::Key) {
         use keys::Key;
         let toggle = |a: &mut App, w: What, any: bool| {
-            let here = a.here();
+            let locate = |(x, y)| {
+                let s = a.screen(util::monitor_at(x, y))?;
+                let m = &s.m;
+                (x >= m.x && y >= m.y && x < m.x + m.w && y < m.y + m.h).then(|| (m.id, s.point(x - m.x, y - m.y)))
+            };
+            let at = if w == What::Clips && a.st.cfg.general.clips_at_caret { util::caret().and_then(locate).or_else(|| util::pointer().and_then(locate)) } else { None };
+            let here = at.map_or_else(|| a.here(), |p| p.0);
+            let show = |a: &mut App| {
+                a.st.clips_at = at.map(|p| p.1);
+                a.open(w.clone(), Some(here), None)
+            };
             let open = a.shown.panel.as_ref().filter(|_| !a.soft).map(|p| (&p.what, p.monitor));
             match answer(open, &w, here, any) {
                 Answer::Close => a.close(true),
-                Answer::Open => a.open(w, Some(here), None),
+                Answer::Open => show(a),
                 Answer::Move => {
                     // The keyboard goes back to the same window as before.
                     let before = a.before;
                     a.close(false);
                     a.before = before;
-                    a.open(w, Some(here), None)
+                    show(a)
                 }
             }
         };

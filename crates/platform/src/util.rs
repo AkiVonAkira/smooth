@@ -401,12 +401,25 @@ pub fn monitor_names() -> HashMap<String, MonitorName> {
     }
     out
 }
-pub fn cursor() -> (i32, i32) {
-    let mut p = POINT::default();
+pub fn caret() -> Option<(i32, i32)> {
     unsafe {
-        let _ = GetCursorPos(&mut p);
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(0, &mut info).ok()?;
+        if info.hwndCaret.is_invalid() {
+            return None;
+        }
+        let mut p = POINT { x: info.rcCaret.left, y: info.rcCaret.bottom };
+        ClientToScreen(info.hwndCaret, &mut p).ok().ok()?;
+        Some((p.x, p.y))
     }
-    (p.x, p.y)
+}
+pub fn pointer() -> Option<(i32, i32)> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p).ok()? };
+    Some((p.x, p.y))
+}
+pub fn cursor() -> (i32, i32) {
+    pointer().unwrap_or_default()
 }
 /// Whether a key was pressed since this was last asked, whoever has the keyboard.
 pub fn pressed(k: VIRTUAL_KEY) -> bool {

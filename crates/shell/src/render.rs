@@ -301,6 +301,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             if name.ends_with("empty") {
                 st.stash = Default::default();
             }
+            if st.cfg.general.clips_at_caret {
+                st.clips_at = Some((260., 160.));
+            }
             st.field = Some(Field::Clips);
             st.clips = st.stash.find(st.draft(Field::Clips), st.sort);
             st.selected = st.newest();

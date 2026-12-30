@@ -10,6 +10,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 
 | What a person sees | Where | Test |
 | --- | --- | --- |
+| Clipboard shortcuts can open near the caret, then the pointer, then the bar. | `config.rs`, `views/settings.rs`, `util.rs`, `input.rs`, `state.rs`, `app.rs`, `overlay.rs`, `render.rs` | `clips_follow_the_caret_without_leaving_the_screen`, picture: clips-caret |
 | Settings, Keys accepts a second clipboard shortcut such as Ctrl+' alongside Win+V. | `config.rs`, `keys.rs`, `app.rs`, `state.rs`, `acts.rs`, `views/settings.rs` | `clips_chord_uses_virtual_keys`, picture: settings-keys |
 | The VPN tile and panel show Tailscale and Proton VPN alongside Windows profiles. Click Tailscale to switch it or sign in. Click Proton VPN to open its app. | `crates/platform/src/vpn_apps.rs`, `vpn.rs`, `net.rs`, and `crates/shell/src/views/quick.rs` with `quick/vpn_apps.rs`, `state.rs` and `render.rs` | `tailscale_status`, `proton_requires_an_up_adapter_with_its_name`, `vpn_clicks_follow_the_provider`. On Windows, smooth.exe --render vpn draws the panel. |
 | The battery of a Logitech mouse, keyboard or headset at a receiver or on its cable, by name, without G HUB | `crates/core/src/peripherals/hidpp.rs`, `crates/platform/src/peripherals.rs`, one line each in both `lib.rs`, a feature of `windows` in `crates/platform/Cargo.toml` | `a_mouse_behind_its_receiver`, `older_devices` |

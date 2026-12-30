@@ -2685,6 +2685,9 @@ impl App {
             win::capture(None);
             self.let_go();
         }
+        if what != What::Clips {
+            self.st.clips_at = None;
+        }
         if what != What::Start {
             self.st.start_folder = None;
         }
@@ -2870,6 +2873,7 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        self.st.clips_at = None;
         self.cover();
         match p.what {
             What::Switcher => self.clear_switch(),
