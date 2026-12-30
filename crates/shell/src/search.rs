@@ -254,7 +254,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let score = |name: &str| search::score(q, name).max(mistaken(name));
     let habits = st.habits.lifts(q);
     let habit = |what: &str| habits.get(what).copied().unwrap_or(0);
-    for a in st.apps.iter().filter(|a| !st.steam_games.includes(a)) {
+    for a in st.apps.iter().filter(|a| !a.steam_alias && !a.id.starts_with("steam://rungameid/")) {
         if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;

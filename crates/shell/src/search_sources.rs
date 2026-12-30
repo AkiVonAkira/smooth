@@ -81,29 +81,10 @@ impl Item {
 #[derive(Default, PartialEq)]
 pub struct Games {
     entries: Vec<(String, App)>,
-    aliases: HashSet<String>,
 }
-
 impl Games {
-    pub fn new(apps: &[App], games: Vec<App>) -> Self {
-        let path = |s: &str| PathBuf::from(s.to_lowercase());
-        let folders: HashSet<_> = games.iter().filter(|g| !g.place.is_empty()).map(|g| path(&g.place)).collect();
-        let entries: Vec<_> = games.into_iter().map(|g| (plain(&g.name), g)).collect();
-        let names: HashSet<_> = entries.iter().map(|(key, _)| key.as_str()).collect();
-        let aliases = apps
-            .iter()
-            .filter(|a| {
-                let target = path(&a.target);
-                a.target.starts_with("steam://rungameid/")
-                    || target.ancestors().any(|p| folders.contains(p))
-                    || (a.target.is_empty() || target.ends_with("steam.exe")) && names.contains(plain(&a.name).as_str())
-            })
-            .map(|a| a.id.clone())
-            .collect();
-        Self { entries, aliases }
-    }
-    pub fn includes(&self, app: &App) -> bool {
-        app.id.starts_with("steam://rungameid/") || self.aliases.contains(&app.id)
+    pub fn new(games: Vec<App>) -> Self {
+        Self { entries: games.into_iter().map(|g| (plain(&g.name), g)).collect() }
     }
 }
 
@@ -229,7 +210,7 @@ pub fn demo(st: &mut State) {
         Instant::now(),
         Arc::from([Item::new("Orbit notes".into(), Target::Note(obsidian::Note { root: PathBuf::from(r"C:\Blue Sky"), path: PathBuf::from(r"C:\Blue Sky\Plans\Orbit notes.md") }))]),
     ));
-    st.steam_games = Games::new(&[], vec![App { name: "Orbit Racers".into(), id: "steam://rungameid/80000001".into(), place: r"C:\Games\Orbit Racers".into(), ..Default::default() }]);
+    st.steam_games = Games::new(vec![App { name: "Orbit Racers".into(), id: "steam://rungameid/80000001".into(), place: r"C:\Games\Orbit Racers".into(), ..Default::default() }]);
 }
 
 pub fn demo_code(st: &mut State) {

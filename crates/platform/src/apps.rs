@@ -29,11 +29,21 @@ pub struct App {
     pub target: String,
     /// That program starts other apps too, and only the arguments of the shortcut say which.
     pub shared: bool,
+    pub steam_alias: bool,
     /// The folder of a package or a game.
     pub place: String,
     /// The folder it is in, in the Start menu of Windows. Only found out when asked for.
     pub folder: String,
     pub remove: Remove,
+}
+
+fn with_arguments(mut app: App, args: String) -> (App, bool) {
+    if !app.id.contains('!') {
+        let target = &app.target;
+        let steam = Path::new(target).file_name().is_some_and(|s| s.eq_ignore_ascii_case("steam.exe"));
+        app.steam_alias = target.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("steam://")) || steam && args.split_whitespace().any(|arg| arg.eq_ignore_ascii_case("-applaunch"));
+    }
+    (app, !args.is_empty())
 }
 
 fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
@@ -94,7 +104,7 @@ fn on_desktop() -> Vec<(App, bool)> {
         let target = prop(&i, &PKEY_Link_TargetParsingPath);
         // Asking for a file on the network could wake a computer that sleeps.
         let program = target.to_lowercase().ends_with(".exe") && !target.starts_with("\\\\") && Path::new(&target).is_file();
-        program.then(|| (App { id, target, ..app }, !prop(&i, &PKEY_Link_Arguments).is_empty()))
+        program.then(|| with_arguments(App { id, target, ..app }, prop(&i, &PKEY_Link_Arguments)))
     });
     found.collect()
 }
@@ -168,7 +178,7 @@ pub fn installed() -> Vec<App> {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));
                 }
-                out.push((a, !get(&PKEY_Link_Arguments).is_empty()));
+                out.push(with_arguments(a, get(&PKEY_Link_Arguments)));
             }
             Ok(out)
         }
@@ -863,6 +873,17 @@ pub fn watch(post: Post<()>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn steam_alias_requires_a_steam_link_or_applaunch() {
+        let alias = |id: &str, target: &str, args: &str| with_arguments(App { id: id.into(), target: target.into(), ..Default::default() }, args.into()).0.steam_alias;
+        assert!(alias("play.lnk", "STEAM://rungameid/80000001", ""));
+        assert!(alias("play.lnk", "C:/Launcher/Steam.EXE", "-silent -applaunch 80000001"));
+        assert!(!alias("store!App", "", ""));
+        assert!(!alias("store!App", "steam://run/80000001", ""));
+        assert!(!alias("play.lnk", "C:/Launcher/Steam.exe", "-silent"));
+        assert!(!alias("play.lnk", "C:/Launcher/NotSteam.exe", "-applaunch 80000001"));
+    }
+
     use super::*;
     #[test]
     fn reads_the_number_of_a_class() {

@@ -103,19 +103,16 @@ fn installed_game_once() {
 }
 
 #[test]
-fn ordinary_game_links_follow_the_steam_switch() {
+fn store_and_direct_apps_survive_the_steam_switch() {
     let mut st = state();
-    let game = st.steam_games.entries[0].1.clone();
-    for (id, target) in [("launch.lnk", "C:/Games/Orbit Racers/bin/play.exe"), ("launcher.lnk", "C:/Apps/Steam.exe"), ("same.lnk", "steam://rungameid/80000001")] {
-        st.apps.push(App { id: id.into(), target: target.into(), name: game.name.clone(), ..Default::default() });
+    for (id, target, steam_alias) in [("sample!App", "", false), ("direct.lnk", "C:/Games/Orbit Racers/bin/play.exe", false), ("steam.lnk", "", true)] {
+        st.apps.push(App { id: id.into(), name: "Orbit Racers".into(), target: target.into(), steam_alias, ..Default::default() });
     }
-    st.apps.push(App { id: "editor".into(), target: "C:/Games/Orbit Racers Editor/edit.exe".into(), name: "Orbit Racers Editor".into(), ..Default::default() });
-    st.steam_games = Games::new(&st.apps, vec![game]);
     for enabled in [true, false] {
         st.cfg.search.steam = enabled;
         let hits = results(&st, "orbit racers");
         let ids = hits.iter().filter_map(|h| if let Act::Launch(id) = &h.act { Some(id.as_str()) } else { None }).collect::<Vec<_>>();
-        assert_eq!(ids, if enabled { vec!["editor", "steam://rungameid/80000001"] } else { vec!["editor"] });
+        assert_eq!(ids, if enabled { vec!["sample!App", "direct.lnk", "steam://rungameid/80000001"] } else { vec!["sample!App", "direct.lnk"] });
     }
 }
 
