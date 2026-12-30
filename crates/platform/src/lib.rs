@@ -40,6 +40,7 @@ pub mod tray;
 pub mod util;
 pub mod vault;
 pub mod vpn;
+mod vpn_apps;
 pub mod wallpaper;
 pub mod web;
 pub mod wins;

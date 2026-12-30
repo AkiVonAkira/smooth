@@ -57,7 +57,7 @@ pub struct Net {
     /// Also only those that are watched.
     pub vpns: Vec<Vpn>,
     /// The one that is being connected, or let go.
-    pub dialing: Option<(String, bool)>,
+    pub dialing: Option<(vpn::Target, bool)>,
     pub networks: Vec<Wifi>,
     pub scanning: bool,
     /// Windows wants the location permission before it lists networks.
@@ -158,9 +158,9 @@ pub enum Cmd {
     Airplane(bool),
     Hotspot(bool),
     /// Connect a VPN, or let it go.
-    Vpn(String, bool),
+    Vpn(vpn::Target, bool),
     /// Whether that worked.
-    Dialed(String, bool),
+    Dialed(vpn::Target, bool),
     Watch(Watch),
     /// Connect a paired device, or let it go.
     Ask(u128, bool),
@@ -545,6 +545,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         let mut hush = Hush::default();
         let mut flight = false;
         let mut watch = Watch::default();
+        let mut apps = vpn::Apps::default();
         let mut watchers: Vec<DeviceWatcher> = vec![];
         let mut net = Net::default();
         let mut seen = Seen::default();
@@ -575,17 +576,21 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                         crate::util::open(hotspot::PAGE);
                     }
                 }
-                Cmd::Vpn(name, on) => {
-                    net.dialing = Some((name.clone(), on));
+                Cmd::Vpn(target, on) => {
+                    if !target.opens_app() {
+                        net.dialing = Some((target.clone(), on));
+                    }
                     let own = own.clone();
                     crate::util::thread("vpn", move || {
-                        let done = vpn::switch(&name, on);
-                        let _ = own.send(Cmd::Dialed(name, done));
+                        let done = vpn::switch(&target, on);
+                        let _ = own.send(Cmd::Dialed(target, done));
                     });
                 }
-                Cmd::Dialed(name, done) => {
-                    net.dialing.take_if(|d| d.0 == name);
-                    if !done {
+                Cmd::Dialed(target, done) => {
+                    if let Some((vpn::Target::Tailscale, on)) = net.dialing.take_if(|d| d.0 == target).filter(|_| done) {
+                        apps.switched(on);
+                    }
+                    if !done && matches!(target, vpn::Target::Windows(_)) {
                         // There Windows asks for the password, or says what is wrong.
                         crate::util::open(vpn::PAGE);
                     }
@@ -686,7 +691,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                 net.hotspot = hotspot::get();
             }
             if watch.vpn {
-                net.vpns = vpn::list();
+                net.vpns = vpn::list(&mut apps, |ms| later(&own, ms, Cmd::Refresh));
             }
             if net.wifi != Some(true) {
                 pending = None;
