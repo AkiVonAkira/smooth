@@ -72,11 +72,6 @@ impl Nest {
     }
 }
 
-/// The live picture of a window on its card. The compositor rounds it, so it is the same for all.
-pub fn picture(st: &State) -> f32 {
-    inner(16.0 * st.cfg.look.corners / 100.0, 7.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

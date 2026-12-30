@@ -145,6 +145,13 @@ pub struct Spot {
     pub pic: Option<String>,
 }
 
+impl Spot {
+    /// The radius of the light on it, drawn in by `by` while it is pressed.
+    pub fn corner(&self, by: f32) -> f32 {
+        crate::views::nest::inner(self.glow.unwrap_or(self.round), by)
+    }
+}
+
 /// A picture that keeps its identity between redraws, so it can glide to its new place.
 #[derive(Clone)]
 pub struct Sprite {
@@ -245,7 +252,7 @@ pub struct Out {
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
-    pub thumbs: Vec<(isize, Rect)>,
+    pub thumbs: Vec<smooth_compose::thumbs::Live>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// A line that changes now and then, as the words of a song do: each gives way to the next.

@@ -718,6 +718,17 @@ mod tests {
     use smooth_core::config::Edge;
     use smooth_platform::notify::Note;
 
+    #[test]
+    fn the_light_on_play_stays_round_while_it_is_pressed() {
+        let mut st = state();
+        st.cfg.look.corners = 0.0;
+        let cmd = || Some(smooth_platform::media::Cmd::Toggle);
+        let out = Easel::new().draw(&st, screen(1080.0), (200.0, 40.0), |ui| transport_keys(ui, rect(0.0, 0.0, 200.0, 40.0), true, cmd(), cmd(), cmd()));
+        let corners = |by| out.spots.iter().map(|s| s.corner(by)).collect::<Vec<_>>();
+        assert_eq!(corners(0.0), [0.0, 16.0, 0.0]);
+        assert_eq!(corners(2.0), [0.0, 14.0, 0.0]);
+    }
+
     fn notes(n: u32) -> Vec<Note> {
         (1..=n)
             .map(|id| Note { id, app: "Mail".into(), aumid: String::new(), title: "Hi".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false })

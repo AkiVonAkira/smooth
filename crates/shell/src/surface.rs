@@ -118,6 +118,8 @@ struct Body {
     out: Out,
 }
 
+/// How far that draws in under a finger.
+pub const PRESSED: f32 = 2.0;
 /// What shows where the pointer is: a light, or a frame in a contrast theme.
 fn hover(cx: &Cx, area: (f32, f32)) -> Result<Frame> {
     let pal = &cx.st.pal;
@@ -906,9 +908,8 @@ impl Page {
             _ => self.part(p).map(|b| &b.hover),
         };
         if let Some(f) = frame {
-            let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
-            let q = self.spot(p).map_or(0.0, |s| s.round);
-            f.squeeze(by, views::nest::inner(q * k, by), on)?;
+            let (by, on) = if at.is_some() { (PRESSED, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
+            f.squeeze(by * k, self.spot(p).map_or(0.0, |s| s.corner(by)) * k, on)?;
         }
         let time = cx.motion.bloom();
         let Some(((x, y), (r, q))) = at.zip(self.spot(p).and_then(|s| Some((s.r, s.glow?)))).filter(|_| !time.is_zero()) else { return Ok(()) };
@@ -1052,7 +1053,7 @@ impl Page {
         for f in [&self.body, &self.day].into_iter().flatten().filter_map(|b| b.focus.as_ref()) {
             f.hide(Duration::ZERO)?;
         }
-        let Some((p, r, q)) = p.and_then(|p| self.spot(p).map(|s| (p, s.r, s.glow.unwrap_or(s.round)))) else { return Ok(()) };
+        let Some((p, r, q)) = p.and_then(|p| self.spot(p).map(|s| (p, s.r, s.corner(0.0)))) else { return Ok(()) };
         let k = cx.scale;
         let make = |w: f32, h: f32| Frame::new(cx.gfx, (w, h), (2.0 * k).round(), cx.st.pal.text);
         match p {

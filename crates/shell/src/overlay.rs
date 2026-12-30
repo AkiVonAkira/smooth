@@ -9,6 +9,7 @@ use crate::win;
 use smooth_compose::painter::Shared;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
+use smooth_compose::thumbs::Live;
 use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
 use smooth_core::color::Color;
 use smooth_core::config::{Backing, Corner, Edge, Island, StartAt, SwitcherAt, TrayDrop};
@@ -242,7 +243,7 @@ pub struct Overlay {
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
-    thumbs_for: Vec<(isize, Rect)>,
+    thumbs_for: Vec<Live>,
     strip: Option<Strip>,
     strip_tries: u8,
     pub bar: Vec<(Island, Surface)>,
@@ -906,7 +907,7 @@ impl Overlay {
             self.thumbs_at = None;
             self.thumbs_for.clear();
             let list = self.wanted_pictures();
-            self.thumbs.show(&list, views::nest::picture(st) * self.scale);
+            self.thumbs.show(&list);
         }
 
         let k = self.scale;
@@ -996,9 +997,9 @@ impl Overlay {
             }
         }
     }
-    fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
+    fn wanted_pictures(&self) -> Vec<Live> {
         let k = self.scale;
-        [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
+        [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r, q)| (*h, px(r.offset(s.rect.x, s.rect.y), k), q * k))).collect()
     }
 
     /// How thick the part of a hidden bar is that waits for the pointer.
@@ -1439,7 +1440,7 @@ impl Overlay {
         }
     }
     /// Finish what was scheduled. Returns when to look again.
-    pub fn tick(&mut self, st: &State, now: Instant) -> Option<Instant> {
+    pub fn tick(&mut self, now: Instant) -> Option<Instant> {
         let mut next: Option<Instant> = None;
         let mut soon = |t: Option<Instant>| {
             if let Some(t) = t {
@@ -1473,7 +1474,7 @@ impl Overlay {
             self.thumbs_at = None;
             self.thumbs_for.clear();
             let list = self.wanted_pictures();
-            self.thumbs.show(&list, views::nest::picture(st) * self.scale);
+            self.thumbs.show(&list);
         }
         soon(self.thumbs_at);
         let panels = &self.panels;
@@ -1537,7 +1538,7 @@ enum ThumbPlan {
 
 /// Decide whether live window previews need a new reveal timer. Repeated refreshes while a popover
 /// is still opening must keep the first deadline instead of pushing it forward indefinitely.
-fn plan_thumbs(list: &[(isize, Rect)], shown: bool, pending_at: Option<Instant>, pending_for: &[(isize, Rect)], now: Instant, delay: Duration) -> ThumbPlan {
+fn plan_thumbs(list: &[Live], shown: bool, pending_at: Option<Instant>, pending_for: &[Live], now: Instant, delay: Duration) -> ThumbPlan {
     if list.is_empty() {
         return ThumbPlan::Clear;
     }
@@ -1586,8 +1587,9 @@ mod tests {
     fn refreshes_do_not_starve_pending_window_previews() {
         let t0 = Instant::now();
         let delay = Duration::from_millis(180);
-        let a = [(1, rect(10.0, 20.0, 160.0, 90.0))];
-        let b = [(2, rect(10.0, 20.0, 160.0, 90.0))];
+        let a = [(1, rect(10.0, 20.0, 160.0, 90.0), 7.0)];
+        let square = a.map(|(w, r, _)| (w, r, 0.0));
+        let b = [(2, rect(10.0, 20.0, 160.0, 90.0), 7.0)];
 
         assert_eq!(plan_thumbs(&a, false, None, &[], t0, delay), ThumbPlan::Wait(t0 + delay));
         // Another refresh arrives before the reveal deadline: keep the original deadline.
@@ -1596,6 +1598,7 @@ mod tests {
         assert_eq!(plan_thumbs(&a, true, None, &[], t0 + delay, delay), ThumbPlan::Shown);
         // Switching to another app reschedules for the new target.
         assert_eq!(plan_thumbs(&b, false, Some(t0 + delay), &a, t0 + Duration::from_millis(100), delay), ThumbPlan::Wait(t0 + Duration::from_millis(100) + delay));
+        assert_eq!(plan_thumbs(&square, false, Some(t0 + delay), &a, t0, delay), ThumbPlan::Wait(t0 + delay));
         // If the preview device is lost (`shown == false`), a refresh schedules recovery immediately.
         assert_eq!(plan_thumbs(&a, false, None, &[], t0 + Duration::from_secs(5), delay), ThumbPlan::Wait(t0 + Duration::from_secs(5) + delay));
         assert_eq!(plan_thumbs(&[], false, Some(t0 + delay), &a, t0, delay), ThumbPlan::Clear);

@@ -732,7 +732,8 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     if shot.h <= 0.0 {
         return;
     }
-    ui.nest.put(shot, super::nest::picture(ui.st));
+    let q = super::nest::inner(ui.nest.fit(r, 15.0), 8.0);
+    ui.nest.put(shot, q);
     ui.plate(shot, 9.0, ui.c.card);
     if w.minimized {
         if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
@@ -749,7 +750,7 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
             ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
         }
     }
-    ui.out.thumbs.push((w.hwnd, shot));
+    ui.out.thumbs.push((w.hwnd, shot, q));
 }
 
 pub fn body(ui: &mut Ui, w: &What) {
