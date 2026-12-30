@@ -9,8 +9,9 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::JobObjects::*;
-use windows::Win32::System::Threading::{WaitForSingleObject, CREATE_NO_WINDOW};
+use windows::Win32::System::Threading::{OpenThread, ResumeThread, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, THREAD_SUSPEND_RESUME};
 
 /// More than any answer worth waiting for.
 const MOST: u64 = 8 << 20;
@@ -48,12 +49,35 @@ impl Drop for Job {
     }
 }
 
+/// Lets a program run that was started with `CREATE_SUSPENDED`. The standard library keeps the handle of its thread to itself.
+fn resume(p: &Child) -> windows::core::Result<()> {
+    unsafe {
+        let list = Job(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)?);
+        let mut t = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut woken = false;
+        let mut more = Thread32First(list.0, &mut t);
+        while more.is_ok() {
+            if t.th32OwnerProcessID == p.id() {
+                let thread = Job(OpenThread(THREAD_SUSPEND_RESUME, false, t.th32ThreadID)?);
+                woken |= ResumeThread(thread.0) == 1;
+            }
+            more = Thread32Next(list.0, &mut t);
+        }
+        woken.then_some(()).ok_or_else(windows::core::Error::from_thread)
+    }
+}
+
 fn start(exe: &Path, args: &[&str], dir: &Path, input: bool) -> Result<(Job, Child)> {
+    start_after(exe, args, dir, input, || {})
+}
+fn start_after(exe: &Path, args: &[&str], dir: &Path, input: bool, gap: impl FnOnce()) -> Result<(Job, Child)> {
     let job = Job::new().map_err(Error::other)?;
     let mut c = Command::new(exe);
     c.args(args).current_dir(dir).stdin(if input { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut p = c.creation_flags(CREATE_NO_WINDOW.0).spawn()?;
-    if let Err(e) = job.take(&p) {
+    // What it started before it belonged to the job would outlive it.
+    let mut p = c.creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0).spawn()?;
+    gap();
+    if let Err(e) = job.take(&p).and_then(|_| resume(&p)) {
         let _ = p.kill();
         let _ = p.wait();
         return Err(Error::other(e));
@@ -154,6 +178,28 @@ mod tests {
         assert_eq!(run("echo yes", 5).unwrap(), b"yes\r\n");
         assert_eq!(run("echo yes", 4), None);
         assert_eq!(run("exit 1", 5), None);
+    }
+    #[test]
+    fn what_a_program_starts_at_once_ends_with_it() {
+        let dir = folder("at-once");
+        let (script, held, ran) = (dir.join("at-once.cmd"), dir.join("held"), dir.join("ran"));
+        std::fs::write(&script, "@start /b ping -n 60 127.0.0.1 >held\r\n@echo yes>ran\r\n").unwrap();
+        let gap = || {
+            std::thread::sleep(Duration::from_secs(1));
+            assert!(!ran.exists(), "it ran before it belonged to the job");
+        };
+        let (job, mut p) = start_after(&script, &[], &dir, false, gap).unwrap();
+        let since = Instant::now();
+        while !ran.exists() && since.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(ran.exists() && std::fs::remove_file(&held).is_err(), "ping has to be there, writing");
+        drop(job);
+        let _ = p.wait();
+        while std::fs::remove_dir_all(&dir).is_err() && since.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!dir.exists());
     }
     #[test]
     fn output_does_not_wait_for_what_a_program_leaves_behind() {

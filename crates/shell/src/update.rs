@@ -94,19 +94,11 @@ fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), Str
     };
     // A folder that belongs to administrators, for example.
     write().map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
-    let held = crate::fork::swap::Held::open(&new).map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
     // Whoever looks for viruses wants to see a new program first, and may take a while.
-    if says(&new, Duration::from_secs(20)).as_deref() != Some(&format!("{} {}", smooth_core::APP, r.version)) {
-        drop(held);
-        let _ = std::fs::remove_file(&new);
-        return Err(tr("The new version does not start on this computer").into());
-    }
+    let starts = || says(&new, Duration::from_secs(20)).as_deref() == Some(&format!("{} {}", smooth_core::APP, r.version));
+    let held = crate::fork::swap::tried(&new, &r.sum, starts).inspect_err(|_| drop(std::fs::remove_file(&new)))?;
     make_room(&old, Duration::from_secs(30));
-    let Some(swapped) = held.replace(&r.sum, exe, &old) else {
-        let _ = std::fs::remove_file(&new);
-        return Err(tr("What arrived is not what was published").into());
-    };
-    swapped.map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
+    held.replace(exe, &old).map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
     let mut c = Command::new(&old);
     c.args(["--handover", &std::process::id().to_string(), &r.version.to_string()]).args(trial.then_some("--try"));
     c.creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn().map(drop).map_err(|e| {
@@ -223,7 +215,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("smooth.exe");
         std::fs::write(&exe, "the old one").unwrap();
-        let r = Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), size: 0, sum: String::new(), page: String::new() };
+        let r = Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), size: 0, sum: sha256(b"not a program"), page: String::new() };
         assert!(replace(&exe, b"not a program", &r, false).is_err());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the old one");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
