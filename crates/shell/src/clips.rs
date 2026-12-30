@@ -16,7 +16,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::secrets::looks_secret;
-use smooth_core::stash::{is_shot, Picture, Sort, Stash, StashKind};
+use smooth_core::stash::{is_shot, Picture, PictureSkip, Sort, Stash, StashKind};
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, clipboard, keys, util, vault, wins};
 use std::rc::Rc;
@@ -91,6 +91,20 @@ struct Pictures {
     read: usize,
     converted: usize,
     written: usize,
+    duplicate: usize,
+    count: usize,
+    size: usize,
+    invalid: usize,
+}
+
+impl Pictures {
+    fn skip(&mut self, reason: PictureSkip) {
+        match reason {
+            PictureSkip::Duplicate => self.duplicate += 1,
+            PictureSkip::Count => self.count += 1,
+            PictureSkip::Size => self.size += 1,
+        }
+    }
 }
 
 fn import_pictures(source: &str, stash: &mut Stash) -> Result<Pictures, Box<dyn std::error::Error>> {
@@ -108,10 +122,14 @@ fn import_pictures(source: &str, stash: &mut Stash) -> Result<Pictures, Box<dyn 
     let mut data = db.prepare("SELECT ooData FROM Data WHERE rowid = ? AND typeof(ooData) = 'blob' AND length(ooData) BETWEEN 1 AND 400000000")?;
     let mut rows = clips.query([])?;
     let mut counts = Pictures::default();
-    while let Some(row) = rows.next()? {
+    'clips: while let Some(row) = rows.next()? {
         counts.read += 1;
-        let Ok(at) = row.get::<_, i64>(0) else { continue };
-        if stash.picture_room().is_none() {
+        let Ok(at) = row.get::<_, i64>(0) else {
+            counts.invalid += 1;
+            continue;
+        };
+        if let Err(reason) = stash.picture_room() {
+            counts.skip(reason);
             continue;
         }
         for column in [1, 2] {
@@ -129,12 +147,21 @@ fn import_pictures(source: &str, stash: &mut Stash) -> Result<Pictures, Box<dyn 
                 let Some(p) = clipboard::dib(bytes) else { continue };
                 (p, None)
             };
-            if crate::jobs::save_picture(&pixels, png, false, |kind, picture| stash.import_picture(kind.clone(), at, picture))?.is_some() {
+            if crate::jobs::save_picture(&pixels, png, false, |kind, picture| match stash.import_picture(kind.clone(), at, picture) {
+                Ok(()) => true,
+                Err(reason) => {
+                    counts.skip(reason);
+                    false
+                }
+            })?
+            .is_some()
+            {
                 counts.written += 1;
                 counts.converted += usize::from(png.is_none());
             }
-            break;
+            continue 'clips;
         }
+        counts.invalid += 1;
     }
     Ok(counts)
 }
@@ -170,7 +197,10 @@ pub fn import_ditto(source: Option<&str>) -> std::io::Result<()> {
         smooth_core::store::write_atomic(&path, &vault::seal(serde_json::to_vec(&stash)?))?;
     }
     println!("Read {read}, skipped as secret {secret}, skipped invalid {invalid}, written {written}");
-    println!("Pictures read {}, converted from DIB {}, skipped {}, written {}", pictures.read, pictures.converted, pictures.read - pictures.written, pictures.written);
+    println!(
+        "Pictures read {}, converted from DIB {}, skipped: {} already there, {} over the count, {} over the size, {} invalid, written {}",
+        pictures.read, pictures.converted, pictures.duplicate, pictures.count, pictures.size, pictures.invalid, pictures.written
+    );
     Ok(())
 }
 

@@ -58,9 +58,14 @@ test("pictures_prefer_png_fall_back_skip_corruption_and_repeat", () => {
   add(6, "PNG", png);
   add(5, "PNG", png.subarray(0, 10));
   db.close();
-  expect(run()).toContain("Pictures read 7, converted from DIB 3, skipped 4, written 3");
+  expect(run()).toContain("Pictures read 7, converted from DIB 3, skipped: 2 already there, 1 over the count, 0 over the size, 1 invalid, written 3");
   expect(items().map((i: { at: number }) => i.at)).toEqual([10, 5, 4, 3]);
-  expect(run()).toContain("skipped 7, written 0");
+  expect(run()).toContain("skipped: 0 already there, 7 over the count, 0 over the size, 0 invalid, written 0");
+  const stash = JSON.parse(readFileSync(join(home, "stash.json"), "utf8"));
+  stash.items = stash.items.slice(0, 1);
+  stash.items[0].picture.bytes = 400_000_000;
+  writeFileSync(join(home, "stash.json"), JSON.stringify(stash));
+  expect(run()).toContain("skipped: 2 already there, 0 over the count, 4 over the size, 1 invalid, written 0");
 });
 
 test("import_refuses_busy_folder", async () => {

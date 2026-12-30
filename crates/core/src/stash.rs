@@ -247,6 +247,13 @@ fn lasting<S: Serializer>(items: &[StashItem], s: S) -> Result<S::Ok, S::Error> 
     s.collect_seq(items.iter().filter(|i| !i.passing()))
 }
 
+#[derive(Debug, PartialEq)]
+pub enum PictureSkip {
+    Duplicate,
+    Count,
+    Size,
+}
+
 impl Stash {
     /// How many are kept unless something else is wanted, not counting pinned ones: pictures, and everything else.
     pub const PICTURES: usize = Self::pictures(Self::OTHERS);
@@ -291,22 +298,25 @@ impl Stash {
         (secrets, self.items.len() - before)
     }
 
-    pub fn picture_room(&self) -> Option<u64> {
+    pub fn picture_room(&self) -> Result<u64, PictureSkip> {
         let images = self.items.iter().filter(|i| !i.pinned && i.is_image());
         if images.clone().count() >= Self::pictures(self.most.unwrap_or(Self::OTHERS)) {
-            return None;
+            return Err(PictureSkip::Count);
         }
-        Self::PICTURE_BYTES.checked_sub(images.map(StashItem::weight).sum())
+        Self::PICTURE_BYTES.checked_sub(images.map(StashItem::weight).sum()).ok_or(PictureSkip::Size)
     }
 
-    pub fn import_picture(&mut self, kind: StashKind, at: i64, picture: Picture) -> bool {
-        if self.picture_room().is_none_or(|room| picture.bytes > room) || self.items.iter().any(|i| i.kind == kind) {
-            return false;
+    pub fn import_picture(&mut self, kind: StashKind, at: i64, picture: Picture) -> Result<(), PictureSkip> {
+        if self.items.iter().any(|i| i.kind == kind) {
+            return Err(PictureSkip::Duplicate);
+        }
+        if picture.bytes > self.picture_room()? {
+            return Err(PictureSkip::Size);
         }
         let mut item = self.new_item(kind, at);
         item.picture = Some(picture);
         self.items.push(item);
-        true
+        Ok(())
     }
 
     /// The same thing copied again moves up. Returns image files that fell out.
@@ -457,10 +467,10 @@ mod tests {
     fn imported_pictures_respect_both_limits() {
         let mut stash = Stash { most: Some(5), ..Default::default() };
         stash.push(image(1), 10, Some(SHOT));
-        assert!(!stash.import_picture(image(1), 9, SHOT));
-        assert!(!stash.import_picture(image(2), 8, Picture { bytes: Stash::PICTURE_BYTES, ..SHOT }));
-        assert!(stash.import_picture(image(3), 7, SHOT));
-        assert!(!stash.import_picture(image(4), 6, SHOT));
+        assert_eq!(stash.import_picture(image(1), 9, SHOT), Err(PictureSkip::Duplicate));
+        assert_eq!(stash.import_picture(image(2), 8, Picture { bytes: Stash::PICTURE_BYTES, ..SHOT }), Err(PictureSkip::Size));
+        assert_eq!(stash.import_picture(image(3), 7, SHOT), Ok(()));
+        assert_eq!(stash.import_picture(image(4), 6, SHOT), Err(PictureSkip::Count));
         assert_eq!(stash.items.iter().map(|i| i.at).collect::<Vec<_>>(), [10, 7]);
     }
 
