@@ -3,10 +3,10 @@
  "cached": true,
  "accounts": [
   {
-   "id": "env:hub:claudeAgent:a@one.example",
+   "id": "env:hub:claudeAgent:account1@example.com",
    "driver": "claudeAgent",
    "displayName": null,
-   "email": "a@one.example",
+   "email": "account1@example.com",
    "plan": "Claude Ultra Subscription",
    "sourceLabel": "Hub",
    "limits": {
@@ -34,10 +34,10 @@
    }
   },
   {
-   "id": "env:hub:claudeAgent:b@two.example",
+   "id": "env:hub:claudeAgent:account2@example.com",
    "driver": "claudeAgent",
    "displayName": null,
-   "email": "b@two.example",
+   "email": "account2@example.com",
    "plan": "Claude Pro Subscription",
    "sourceLabel": "Hub",
    "limits": {
@@ -65,10 +65,10 @@
    }
   },
   {
-   "id": "env:hub:claudeAgent:c@three.example",
+   "id": "env:hub:claudeAgent:account3@example.com",
    "driver": "claudeAgent",
    "displayName": null,
-   "email": "c@three.example",
+   "email": "account3@example.com",
    "plan": "Claude Max Subscription",
    "sourceLabel": "Hub",
    "limits": {
@@ -87,10 +87,10 @@
    }
   },
   {
-   "id": "env:hub:claudeAgent:d@four.example",
+   "id": "env:hub:claudeAgent:account4@example.com",
    "driver": "claudeAgent",
    "displayName": null,
-   "email": "d@four.example",
+   "email": "account4@example.com",
    "sourceLabel": "Hub",
    "limits": {
     "checkedAt": "2026-12-30T00:40:00.000Z",
@@ -116,10 +116,10 @@
    }
   },
   {
-   "id": "env:hub:codex:e@five.example",
+   "id": "env:hub:codex:account5@example.com",
    "driver": "codex",
    "displayName": null,
-   "email": "e@five.example",
+   "email": "account5@example.com",
    "plan": "ChatGPT Pro 200 Subscription",
    "sourceLabel": "Hub",
    "limits": {
@@ -147,10 +147,10 @@
    }
   },
   {
-   "id": "env:hub:codex:f@six.example",
+   "id": "env:hub:codex:account6@example.com",
    "driver": "codex",
    "displayName": null,
-   "email": "f@six.example",
+   "email": "account6@example.com",
    "plan": "ChatGPT Plus Subscription",
    "sourceLabel": "Hub",
    "limits": {
@@ -178,10 +178,10 @@
    }
   },
   {
-   "id": "env:hub:cursor:g@seven.example",
+   "id": "env:hub:cursor:account7@example.com",
    "driver": "cursor",
    "displayName": null,
-   "email": "g@seven.example",
+   "email": "account7@example.com",
    "sourceLabel": "Hub",
    "limits": {
     "checkedAt": "2026-12-30T00:40:00.000Z",

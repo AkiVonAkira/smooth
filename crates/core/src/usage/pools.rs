@@ -64,7 +64,7 @@ pub enum Kind {
     Other,
 }
 /// One limit of an account.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Cap {
     pub id: String,
     pub kind: Kind,
@@ -74,17 +74,16 @@ pub struct Cap {
     /// Unix seconds, like all times here.
     pub resets_at: Option<i64>,
     pub minutes: Option<f64>,
-    #[serde(skip)]
     pub worth: Option<Money>,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// What of it is written down for the next start is said in `kept`.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Account {
     /// The `Plan` it is on the bar and in the settings. Never the one T3 Code uses, which has an address in it.
     pub id: String,
     pub driver: String,
     pub name: Option<String>,
     /// Only for the initials, their colour and the plan. It is not shown and not written down.
-    #[serde(skip)]
     pub email: Option<String>,
     /// The initials and the colour, where the address is not known any more.
     face: Option<(String, u32)>,
@@ -95,7 +94,6 @@ pub struct Account {
     pub caps: Vec<Cap>,
     /// How often a limit can still be reset by hand, if somebody said.
     pub spare: Option<u32>,
-    #[serde(skip)]
     pub balance: Option<Money>,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -509,7 +507,7 @@ impl Report {
         let mut hubs: Vec<String> = own.iter().chain(&sources).flat_map(|x| ["origin", "endpoint"].map(|k| plans_of(text(x, k)?))).flatten().collect();
         hubs.sort();
         hubs.dedup();
-        let notices = list(&v, "notices").unwrap_or_default().iter().filter_map(Value::as_str).map(anonymous).collect();
+        let notices = list(&v, "notices").unwrap_or_default().iter().filter_map(Value::as_str).map(scrub).collect();
         Some(Report { accounts, notices, hubs })
     }
 }
@@ -553,18 +551,40 @@ fn readable(all: Vec<Option<Account>>) -> Option<Vec<Account>> {
 fn text<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     v.get(k)?.as_str().map(str::trim).filter(|t| !t.is_empty())
 }
-/// No address is to be seen on the screen, so its initials take its place.
-fn anonymous(notice: &str) -> String {
+/// A text without what nobody should see or find in a file: the initials take the place of an address, and nothing that of a link or a key.
+fn scrub(text: &str) -> String {
     let word = |w: &str| {
-        let mail = w.trim_end_matches([':', ',', '.', ';']);
-        let who = Account { email: Some(mail.into()), ..Account::new("", "") };
-        if mail.contains('@') {
-            initials(&who).unwrap_or_default() + &w[mail.len()..]
+        let core = w.trim_matches(|c: char| !c.is_alphanumeric());
+        let small = core.to_lowercase().replace("%40", "@");
+        let hides = if is_link(&small) || is_key(&small) {
+            "…".into()
+        } else if small.contains('@') {
+            initials(&Account { email: Some(small), ..Account::new("", "") }).unwrap_or_default()
         } else {
-            w.to_string()
-        }
+            return w.to_string();
+        };
+        w.replacen(core, &hides, 1)
     };
-    notice.split(' ').map(word).collect::<Vec<_>>().join(" ")
+    text.split(char::is_whitespace).map(word).collect::<Vec<_>>().join(" ")
+}
+/// `https://…`, `www.…`, and a host with a port or a path behind it.
+fn is_link(word: &str) -> bool {
+    let host = |h: &str| h.contains('.') && h.chars().all(|c| c.is_alphanumeric() || ".-".contains(c));
+    let port = |p: &str| p.starts_with(|c: char| c.is_ascii_digit());
+    word.contains("://") || word.starts_with("www.") || word.split_once('/').is_some_and(|x| host(x.0)) || word.split_once(':').is_some_and(|x| host(x.0) && port(x.1))
+}
+/// Something long with digits in it that nobody would call a word, or what says itself that it is one.
+fn is_key(word: &str) -> bool {
+    let says = ["sk-", "key=", "token=", "secret=", "password=", "apikey="].iter().any(|k| word.contains(k));
+    says || word.split(|c: char| !(c.is_ascii_alphanumeric() || "-_.+/=~".contains(c))).any(|run| run.len() >= 20 && run.contains(|c: char| c.is_ascii_digit()))
+}
+/// An id that is no secret stays as it is, for the settings and the pools know it by that.
+fn safe_id(id: &str) -> String {
+    if id.starts_with("t3-") || scrub(id) == id {
+        id.into()
+    } else {
+        hidden(id)
+    }
 }
 impl Account {
     fn new(id: impl Into<String>, driver: &str) -> Account {
@@ -579,9 +599,9 @@ fn cap(w: &Value) -> Option<Cap> {
         _ => Kind::Other,
     };
     Some(Cap {
-        id: text(w, "id")?.into(),
+        id: safe_id(text(w, "id")?),
         kind,
-        label: text(w, "label")?.into(),
+        label: scrub(text(w, "label")?),
         used: num(w, &["usedPercent"])?,
         resets_at: w.get("resetsAt").and_then(moment),
         minutes: num(w, &["windowDurationMins"]),
@@ -599,13 +619,13 @@ fn account(v: &Value) -> Option<Account> {
     let own = whole.split_once(':').map_or(whole, |x| x.1);
     let id = match own {
         "claudeAgent" => "claude".into(),
-        i if text(v, "sourceLabel").is_none() => i.to_string(),
+        i if text(v, "sourceLabel").is_none() => safe_id(i),
         i => hidden(i),
     };
     Some(Account {
-        name: text(v, "displayName").map(String::from),
+        name: text(v, "displayName").map(scrub),
         email: text(v, "email").map(String::from),
-        plan: text(v, "plan").map(String::from),
+        plan: text(v, "plan").map(scrub),
         seen: limits.get("checkedAt").and_then(moment).unwrap_or(0),
         spare: limits.pointer("/resetCredits/availableCount").and_then(Value::as_u64).map(|n| n as u32),
         caps: caps(limits)?,
@@ -625,11 +645,11 @@ fn quota(source: &Value, v: &Value) -> Option<Account> {
     }
     let mail = name.contains('@');
     Some(Account {
-        name: (!mail).then(|| name.into()),
+        name: (!mail).then(|| scrub(name)),
         email: mail.then(|| name.into()),
         seen: source.get("checkedAt").and_then(moment).unwrap_or(0),
         caps,
-        ..Account::new(hidden(&format!("{}:{id}", text(source, "id").unwrap_or_default())), driver)
+        ..Account::new(hidden(&format!("{}:{id}", text(source, "id").unwrap_or_default())), &scrub(driver))
     })
 }
 /// `quotaWindowMinutes`: how long a limit lasts may stand in its name: `gemini-5h`, `7d`, `Weekly`.
@@ -665,7 +685,7 @@ fn plans_of(url: &str) -> Option<String> {
 }
 
 /// More of a service for a while.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Promotion {
     pub driver: String,
     pub label: String,
@@ -716,6 +736,16 @@ impl Plans {
     pub fn resets_of(plans: &str) -> String {
         plans.replace("/fork/t3-plans", "/fork/t3-resets")
     }
+    /// Puts new answers in the place of old ones. Of what nobody has answered, the old one stays.
+    pub fn renew(&mut self, plans: Option<Plans>, resets: Option<Plans>) {
+        self.known.iter_mut().for_each(|k| k.forget(plans.is_some(), resets.is_some()));
+        if let Some(p) = plans {
+            (self.plans, self.promotions) = (p.plans, p.promotions);
+        }
+        if let Some(r) = resets {
+            self.spares = r.spares;
+        }
+    }
     pub fn add(&mut self, more: Plans) {
         self.plans.extend(more.plans);
         self.spares.extend(more.spares);
@@ -759,30 +789,31 @@ impl Board {
         self.notices.iter().filter(|n| !pools.iter().any(|p| n.split_once(": ").is_some_and(|(who, _)| who == label(&p.driver))))
     }
 }
-/// Puts what T3 Code says beside what else was found, `plans`, and gives back both: what the bar and the settings show, and what the panel does.
 /// The services in the order somebody gave them; the others stay as they are and come after.
 pub fn in_order(pools: &mut [Pool], order: &[String]) {
     pools.sort_by_key(|p| order.iter().position(|d| *d == p.driver).unwrap_or(usize::MAX));
 }
-/// Of two readings of one account the newer one counts, for all of them. Of a service T3 Code knows, its accounts are all there are: what somebody
-/// wrote down by hand is one of them or, if nobody can say which, is left out.
+/// Puts what T3 Code says beside what else was found, `plans`, and gives back both: what the bar and the settings show, and what the panel does.
+/// Of two readings of one account the newer one counts, for all of them. What is not one of the accounts T3 Code knows is one more.
 pub fn board(mut plans: Vec<Plan>, report: Option<&Report>, told: &Plans, now: i64) -> (Vec<Plan>, Board) {
     let report = report.cloned().unwrap_or_default();
     let mut accounts = report.accounts;
     accounts.iter_mut().for_each(|a| told.tell(a));
     let from_t3 = accounts.len();
-    let mut met = vec![];
-    plans.retain(|p| {
-        let new = Account::from(p);
-        let known = &mut accounts[..from_t3];
-        let at = known.iter().position(|a| a.id == p.id).or_else(|| known.iter().position(|a| same(a, &new, now))).or_else(|| by_plan(known, &new).filter(|_| by_hand(p)));
-        if at.is_none() && by_hand(p) && known.iter().any(|a| a.driver == new.driver) {
-            return false;
+    let read: Vec<Account> = plans.iter().map(Account::from).collect();
+    let find = |p: &Plan, new| accounts.iter().position(|a| a.id == p.id).or_else(|| accounts.iter().position(|a| same(a, new, now)));
+    let mut met: Vec<Option<usize>> = plans.iter().zip(&read).map(|(p, new)| find(p, new)).collect();
+    for i in (0..met.len()).filter(|i| by_hand(&plans[*i])) {
+        // The name of a plan says less than a clock, so it only finds an account that nothing else is.
+        if met[i].is_none() {
+            met[i] = by_plan(&accounts, &read[i], now).filter(|at| !met.contains(&Some(*at)));
         }
-        met.push(at);
+    }
+    for ((p, new), at) in plans.iter().zip(read).zip(&met) {
+        let known = &mut accounts[..from_t3];
         // What the tools left here does not say whose it is. T3 Code does, so without a clock to compare it is the one that counts.
         let nobody = !by_hand(p) && new.caps.iter().all(|c| c.resets_at.is_none()) && p.balance.is_none();
-        if let Some(a) = at.map(|i| &mut known[i]) {
+        if let Some(a) = at.map(|at| &mut known[at]) {
             // Somebody may have written down by hand what T3 Code knows too. It keeps its place on the bar and its name in the settings.
             if a.id.starts_with("t3-") {
                 a.id.clone_from(&p.id);
@@ -791,8 +822,7 @@ pub fn board(mut plans: Vec<Plan>, report: Option<&Report>, told: &Plans, now: i
         } else if !(nobody && known.iter().any(|a| a.driver == new.driver)) {
             accounts.push(new);
         }
-        true
-    });
+    }
     let known = &accounts[..from_t3];
     let name = |i: usize| {
         let a = &known[i];
@@ -828,11 +858,11 @@ pub fn board(mut plans: Vec<Plan>, report: Option<&Report>, told: &Plans, now: i
 fn by_hand(p: &Plan) -> bool {
     p.id.contains('#')
 }
-/// The only one of that service with the same plan.
-fn by_plan(known: &[Account], new: &Account) -> Option<usize> {
+/// The only one of that service with the same plan, unless their clocks say that it is another one.
+fn by_plan(known: &[Account], new: &Account, now: i64) -> Option<usize> {
     let plan = plan_name(new)?;
     let mut all = known.iter().enumerate().filter(|(_, a)| a.driver == new.driver && plan_name(a).is_some_and(|p| p.eq_ignore_ascii_case(plan)));
-    all.next().filter(|_| all.next().is_none()).map(|x| x.0)
+    all.next().filter(|x| all.next().is_none() && agree(x.1, new, now).is_some()).map(|x| x.0)
 }
 /// How much newer something written by hand has to be: T3 Code looks every few minutes, and as long as it does, its numbers are shown.
 const LATE: i64 = 900;
@@ -870,6 +900,10 @@ fn called(a: &Account) -> String {
 }
 /// Two readings of one account: where both have a clock, it shows the same time. A single one could be chance between two services.
 fn same(a: &Account, b: &Account, now: i64) -> bool {
+    agree(a, b, now).is_some_and(|met| met >= if a.driver == b.driver { 1 } else { 2 })
+}
+/// How many clocks both have. `None` if one shows another time.
+fn agree(a: &Account, b: &Account, now: i64) -> Option<usize> {
     let clock = |c: &Cap| c.resets_at.filter(|at| *at > now);
     let mut met = 0;
     for (kind, at) in b.caps.iter().filter_map(|c| Some((c.kind, clock(c)?))) {
@@ -878,11 +912,11 @@ fn same(a: &Account, b: &Account, now: i64) -> bool {
             continue;
         }
         if !theirs.any(|t| (t - at).abs() <= 120) {
-            return false;
+            return None;
         }
         met += 1;
     }
-    met >= if a.driver == b.driver { 1 } else { 2 }
+    Some(met)
 }
 /// Limits on everything, which Smooth has no word for.
 const WHOLE: [&str; 4] = ["Session", "Weekly", "Monthly", "Overall"];

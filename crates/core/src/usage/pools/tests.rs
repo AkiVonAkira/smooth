@@ -10,7 +10,6 @@ const MIXED: &str = include_str!("../../../tests/t3/usage-limits-mixed.json");
 const MIXED_POOLS: &str = include_str!("../../../tests/t3/usage-limits-mixed.expected.json");
 const PLANS: &str = include_str!("../../../tests/t3/plans.json");
 const RESETS: &str = include_str!("../../../tests/t3/resets.json");
-/// The accounts of `usage-limits.json` again, as a page of one's own calls them, and a printer.
 const COPY: &str = include_str!("../../../tests/t3/own.json");
 const SETTINGS: &str = include_str!("../../../tests/t3/settings.json");
 
@@ -82,11 +81,11 @@ fn reads_the_answer_of_t3() {
     assert_eq!(
         who,
         [
-            ("claudeAgent", "AO".into(), 3, 1, None),
-            ("codex", "BT".into(), 2, 0, Some("Plus")),
-            ("codex", "AO".into(), 1, 0, Some("Pro 100")),
-            ("antigravity", "CT".into(), 4, 0, None),
-            ("antigravity", "BT".into(), 4, 0, None)
+            ("claudeAgent", "AE".into(), 3, 1, None),
+            ("codex", "AE".into(), 2, 0, Some("Plus")),
+            ("codex", "AE".into(), 1, 0, Some("Pro 100")),
+            ("antigravity", "AE".into(), 4, 0, None),
+            ("antigravity", "AE".into(), 4, 0, None)
         ]
     );
     assert!(r.hubs.is_empty(), "hub.example is only a name");
@@ -222,16 +221,16 @@ fn what_is_written_by_hand_joins_the_pools_of_t3_without_counting_twice() {
     let all = b.pools(|_| false, now);
     assert_eq!(
         all.iter().map(|p| (label(&p.driver), p.accounts.len())).collect::<Vec<_>>(),
-        [("Claude", 1), ("Codex", 2), ("Antigravity", 2), ("Printer", 2), ("Purse", 1)],
-        "nobody can say which one the spare Claude is"
+        [("Claude", 2), ("Codex", 2), ("Antigravity", 2), ("Printer", 2), ("Purse", 1)],
+        "the spare Claude is another account"
     );
-    assert!(!plans.iter().any(|p| p.name == "Claude spare"));
+    assert!(plans.iter().any(|p| p.name == "Claude spare" && p.id == "f#Claude spare"));
     // The one T3 Code knows as well keeps its name and its place on the bar, and there is no second one.
     let codex: Vec<_> = plans.iter().filter(|p| p.maker == "Codex").map(|p| (&p.id[..2], &p.name[..])).collect();
     assert_eq!(codex, [("f#", "Codex Plus"), ("t3", "Codex Pro 100")]);
     assert_eq!(b.pools(|id| id == "f#Codex Plus", now)[1].accounts.len(), 1, "hidden there, hidden here");
     let two: Vec<_> = plans.iter().filter(|p| p.maker == "Antigravity").map(|p| &p.name[..]).collect();
-    assert_eq!(two, ["Antigravity CT", "Antigravity BT"]);
+    assert_eq!(two, ["Antigravity AE", "Antigravity AE"]);
     assert!(plans.iter().all(|p| !p.name.contains('@') && !p.id.contains('@')));
 }
 #[test]
@@ -248,7 +247,7 @@ fn another_service_is_only_the_same_account_if_both_clocks_agree() {
 fn the_newest_reading_counts_for_the_panel_and_the_bar() {
     let now = at(SEEN);
     // T3 Code reads this one itself, so the file it leaves on the disk has the same name.
-    let r = Report::read(&SEEN.replacen("hub.example:ada@one.example\"", "claudeAgent\"", 1).replace("cliproxy-claudeAgent", "claudeAgent")).unwrap();
+    let r = Report::read(&SEEN.replacen("hub.example:account1@example.com\"", "claudeAgent\"", 1).replace("cliproxy-claudeAgent", "claudeAgent")).unwrap();
     assert_eq!(r.accounts[0].id, "claude");
     let seen = r.accounts[0].seen;
     let file = |used: f32, seen| {
@@ -287,7 +286,11 @@ fn a_newer_source_of_ones_own_counts_as_well() {
 fn a_copy_of_what_t3_knows_changes_nothing() {
     let now = at(SEEN);
     let r = Report::read(SEEN).unwrap();
-    let copy = || super::super::own(COPY, "f", now);
+    let copy = || {
+        let mut all = super::super::own(COPY, "f", now);
+        all.retain(|p| p.name != "Claude Pro" && !p.name.contains("other"));
+        all
+    };
     let (_, alone) = board(vec![], Some(&r), &told(), now);
     let (plans, both) = board(copy(), Some(&r), &told(), now);
     let (alone, mut both) = (alone.pools(|_| false, now), both.pools(|_| false, now));
@@ -295,7 +298,36 @@ fn a_copy_of_what_t3_knows_changes_nothing() {
     assert_eq!(both.iter().map(|p| (&p.driver, &p.windows)).collect::<Vec<_>>(), alone.iter().map(|p| (&p.driver, &p.windows)).collect::<Vec<_>>());
     // On the bar and in the settings as well there is one of each.
     let named: Vec<_> = plans.iter().map(|p| (p.maker.as_str(), p.id.starts_with("f#"))).collect();
-    assert_eq!(named, [("Claude Max 5x", true), ("Codex Plus", true), ("Codex Pro 100", true), ("Printer", true), ("Antigravity", false), ("Antigravity", false)]);
+    assert_eq!(named, [("Claude Max 5x", true), ("Codex Plus", true), ("Codex Pro 100", true), ("Gemini AI Pro 1", true), ("Printer", true), ("Antigravity", false)]);
+}
+#[test]
+fn an_account_t3_does_not_know_stays_beside_those_it_does() {
+    let now = at(SEEN);
+    let r = Report::read(SEEN).unwrap();
+    let names = |r: &Report, own: Vec<Plan>| {
+        let (plans, b) = board(own, Some(r), &told(), now);
+        let pools = b.pools(|_| false, now);
+        let shown: Vec<_> = pools.iter().flat_map(|p| &p.accounts).filter(|a| a.id.starts_with("f#")).map(|a| a.id[2..].to_string()).collect();
+        assert!(shown.iter().all(|n| plans.iter().any(|p| p.name == *n)), "on the bar as well");
+        (pools.iter().map(|p| p.accounts.len()).collect::<Vec<_>>(), shown)
+    };
+    let copy = || super::super::own(COPY, "f", now);
+    let (all, shown) = names(&r, copy());
+    assert_eq!(all, [2, 2, 3, 1]);
+    assert!(["Claude Pro", "Antigravity other AI Pro 1"].iter().all(|n| shown.iter().any(|s| s == n)), "{shown:?}");
+    // The last answer of T3 Code, kept from before a start, takes nothing away either.
+    let (old, _) = Kept::read(&Kept::new(now, &r, &told()).text()).unwrap().open();
+    assert_eq!(names(&old, copy()).0, all);
+    // The same plan is not enough where the clocks say that it is another account, or where that one is found already.
+    let max = |resets_at: i64| Plan {
+        id: format!("f#{resets_at}"),
+        name: "Claude Max 5x".into(),
+        maker: "Claude Max 5x".into(),
+        windows: vec![Window { length: 7 * DAY, resets_at, ..Default::default() }],
+        ..Default::default()
+    };
+    let of = |own| board(own, Some(&r), &told(), now).1.pools(|_| false, now)[0].accounts.len();
+    assert_eq!([of(vec![max(0)]), of(vec![max(now + DAY)]), of(vec![max(0), max(1798930800)])], [1, 2, 2]);
 }
 #[test]
 fn accounts_of_ones_own_belong_to_the_service_in_their_name() {
@@ -303,7 +335,7 @@ fn accounts_of_ones_own_belong_to_the_service_in_their_name() {
     let (_, b) = board(super::super::own(COPY, "f", now), None, &Plans::default(), now);
     let pools = b.pools(|_| false, now);
     let all: Vec<_> = pools.iter().map(|p| (label(&p.driver), p.accounts.iter().filter_map(plan_name).collect::<Vec<_>>())).collect();
-    assert_eq!(all, [("Claude", vec!["Max 5x"]), ("Codex", vec!["Plus", "Pro 100"]), ("Antigravity", vec!["other AI Pro 1", "AI Pro 1"]), ("Printer", vec![])]);
+    assert_eq!(all, [("Claude", vec!["Pro", "Max 5x"]), ("Codex", vec!["Plus", "Pro 100"]), ("Antigravity", vec!["AI Pro 1", "other AI Pro 1"]), ("Printer", vec![])]);
     assert_eq!(pools[1].windows.iter().map(|w| (&w.label[..], w.members.len())).collect::<Vec<_>>(), [("Session", 2), ("Weekly", 2)], "5h and Week are the same limits");
     let of = |name| service(name);
     assert_eq!(
@@ -338,7 +370,7 @@ fn resets_only_the_hub_knows_of_are_shown() {
     for bad in ["", "[]", r#"{"version":2,"accounts":[]}"#, r#"{"version":1}"#] {
         assert_eq!(Plans::read_resets(bad), None, "{bad}");
     }
-    let own = Account { spare: Some(0), email: Some("ada@one.example".into()), ..Account::new("x", "claudeAgent") };
+    let own = Account { spare: Some(0), email: Some("account1@example.com".into()), ..Account::new("x", "claudeAgent") };
     let mut a = own.clone();
     plans.tell(&mut a);
     assert_eq!(a.spare, Some(0), "what T3 Code says itself stands");
@@ -351,6 +383,47 @@ fn the_last_answer_is_kept_without_addresses() {
     plans.add(Plans::read_resets(RESETS).unwrap());
     let text = Kept::new(now, &r, &plans).text();
     assert!(!text.contains('@') && !text.contains("example"), "{text}");
+    // Wherever T3 Code puts one, and also if nothing has cleaned it on the way.
+    let (mail, link, key) = ("account4@example.com", "https://hub.example.com:8317/x?y=z", "sk-ab12cd34ef56ab12cd34ef56");
+    let bad = format!("Work {mail} {link} {key}");
+    let told_all = SEEN
+        .replacen("\"displayName\": null", &format!("\"displayName\": \"{bad}\""), 1)
+        .replacen("\"label\": \"Fable\"", &format!("\"label\": \"{bad}\""), 1)
+        .replacen("\"id\": \"seven_day_fable\"", &format!("\"id\": \"{key}\""), 1)
+        .replacen("ChatGPT Plus Subscription", &bad, 1)
+        .replacen("\"notices\": [", &format!("\"notices\": [\"{bad}\", "), 1);
+    let mut said = Report::read(&told_all).unwrap();
+    let secrets = [mail, "account4", link, "hub.example", key, "ab12cd34"];
+    let clean = |text: &str| secrets.iter().all(|s| !text.contains(s));
+    assert_eq!((said.accounts[0].name.as_deref(), said.notices[0].as_str()), (Some("Work AE … …"), "Work AE … …"), "not on the screen either");
+    said.accounts[0].name = Some(bad.clone());
+    said.accounts[0].driver = bad.clone();
+    said.accounts[0].plan = Some(bad.clone());
+    said.accounts[0].id = mail.into();
+    said.accounts[0].caps[0].label = bad.clone();
+    said.accounts[0].caps[0].id = link.into();
+    said.notices.push(bad.clone());
+    let mut offers = plans.clone();
+    offers.promotions[0].label = bad.clone();
+    offers.promotions[0].driver = bad.clone();
+    offers.plans[0].2 = bad;
+    let dirty = Kept::new(now, &said, &offers).text();
+    assert!(clean(&dirty) && !dirty.contains('@') && !dirty.contains("://") && !dirty.contains("notice"), "{dirty}");
+    // Nothing gets into the file that is not named here.
+    let mut keys = std::collections::BTreeSet::new();
+    fn names(v: &Value, keys: &mut std::collections::BTreeSet<String>) {
+        match v {
+            Value::Object(o) => o.iter().for_each(|(k, v)| {
+                keys.insert(k.clone());
+                names(v, keys);
+            }),
+            Value::Array(a) => a.iter().for_each(|v| names(v, keys)),
+            _ => {}
+        }
+    }
+    names(&serde_json::from_str(&dirty).unwrap(), &mut keys);
+    let named = "accounts at capacity driver ends face id kind known label limits minutes multiplier offers plan resets_at seen spare starts used";
+    assert_eq!(keys.into_iter().collect::<Vec<_>>().join(" "), named);
     let kept = Kept::read(&text).unwrap();
     assert_eq!(kept.at, now);
     let (old, known) = kept.open();
@@ -358,7 +431,8 @@ fn the_last_answer_is_kept_without_addresses() {
         let (bar, b) = board(vec![], Some(r), plans, now);
         let pools = b.pools(|_| false, now);
         let faces: Vec<_> = pools.iter().flat_map(|p| &p.accounts).map(|a| (initials(a), tint(a), plan_name(a).map(String::from), a.spare)).collect();
-        (bar, pools.into_iter().map(|p| (p.driver, p.windows)).collect::<Vec<_>>(), faces, b.promotions)
+        let offers: Vec<_> = b.promotions.into_iter().map(|p| (p.driver, p.multiplier, p.starts, p.ends)).collect();
+        (bar, pools.into_iter().map(|p| (p.driver, p.windows)).collect::<Vec<_>>(), faces, offers)
     };
     assert_eq!(show(&old, &known), show(&r, &plans), "after a start it looks as before");
     // The next answer comes before the hub has said again what it knows.
@@ -377,14 +451,34 @@ fn the_order_of_the_services_outlives_a_start() {
     assert_eq!(pools.iter().map(|p| &p.driver[..]).collect::<Vec<_>>(), ["antigravity", "claudeAgent", "codex", "Printer"]);
 }
 #[test]
+fn addresses_links_and_keys_are_scrubbed_and_words_are_not() {
+    for (text, clean) in [
+        ("<account1@example.com>, (Account2@Example.com)", "<AE>, (AE)"),
+        ("account1%40example.com", "AE"),
+        ("see https://hub.example.com/a?b=c.", "see …."),
+        ("www.example.com hub.example.com/a 10.0.0.5:8317", "… … …"),
+        ("http://me:secret@hub.example.com", "…"),
+        ("Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0", "Bearer …"),
+        ("key=1 token=abc", "… …"),
+        ("Claude and GPT Session", "Claude and GPT Session"),
+        ("GPT-5.6 v1.2 5h/7d hub.example: No.", "GPT-5.6 v1.2 5h/7d hub.example: No."),
+        ("seven_day_oauth_applications", "seven_day_oauth_applications"),
+        ("", ""),
+    ] {
+        assert_eq!(scrub(text), clean);
+        assert_eq!(scrub(clean), clean, "once is enough");
+    }
+    assert_eq!((safe_id("seven_day"), safe_id("t3-0123456789abcdef")), ("seven_day".into(), "t3-0123456789abcdef".into()));
+}
+#[test]
 fn addresses_are_never_shown() {
-    let r = Report { notices: vec![anonymous("hub · ada@one.example: Could not read limits."), "Antigravity: Could not read limits.".into(), "Cursor: No.".into()], ..Report::read(SEEN).unwrap() };
+    let r = Report { notices: vec![scrub("hub · account1@example.com: Could not read limits."), "Antigravity: Could not read limits.".into(), "Cursor: No.".into()], ..Report::read(SEEN).unwrap() };
     let (_, b) = board(vec![], Some(&r), &told(), at(SEEN));
     let pools = b.pools(|_| false, at(SEEN));
-    assert_eq!(b.notices(&pools).collect::<Vec<_>>(), ["hub · AO: Could not read limits.", "Cursor: No."], "Antigravity has numbers all the same");
+    assert_eq!(b.notices(&pools).collect::<Vec<_>>(), ["hub · AE: Could not read limits.", "Cursor: No."], "Antigravity has numbers all the same");
 }
 #[test]
 fn colours_of_accounts_are_those_of_t3() {
     // accountHue in UsageLimitsPooled.tsx.
-    assert_eq!(["ada@one.example", "ben@two.example", "cy@three.example", ""].map(hue), [168, 173, 40, 0]);
+    assert_eq!(["account1@example.com", "account2@example.com", "account3@example.com", ""].map(hue), [209, 82, 315, 0]);
 }

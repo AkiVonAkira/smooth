@@ -9,24 +9,32 @@
    ]
   },
   {
+   "name": "Claude Pro",
+   "seen": 1798591700,
+   "windows": [
+    { "label": "5h", "used": 40, "minutes": 300, "resets_at": 1798596000 },
+    { "label": "Week", "used": 55, "minutes": 10080, "resets_at": 1799190000 }
+   ]
+  },
+  {
    "name": "Codex Plus",
    "seen": 1798591700,
    "windows": [
-    { "label": "5h", "used": 100, "minutes": 300, "resets_at": 1798599000 },
-    { "label": "Week", "used": 61, "minutes": 10080, "resets_at": 1799105640 }
+    { "label": "5h", "used": 100, "minutes": 300, "resets_at": 1798596295 },
+    { "label": "Week", "used": 61, "minutes": 10080, "resets_at": 1799105632 }
    ]
   },
   {
    "name": "Codex Pro 100",
    "seen": 1798591700,
-   "windows": [{ "label": "Week", "used": 100, "minutes": 10080, "resets_at": 1799105000 }]
+   "windows": [{ "label": "Week", "used": 100, "minutes": 10080, "resets_at": 1799168070 }]
   },
   {
    "name": "Gemini AI Pro 1",
    "seen": 1798591700,
    "windows": [
-    { "label": "5h", "used": 80.7, "minutes": 300 },
-    { "label": "Week", "used": 96, "minutes": 10080 }
+    { "label": "5h", "used": 80.7, "minutes": 300, "resets_at": 1798601687 },
+    { "label": "Week", "used": 96, "minutes": 10080, "resets_at": 1798930262 }
    ]
   },
   {

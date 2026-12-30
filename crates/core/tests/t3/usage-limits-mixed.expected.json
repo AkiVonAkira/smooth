@@ -5,22 +5,22 @@
   "next": 1798599600000,
   "accounts": [
    {
-    "email": "a@one.example",
+    "email": "account1@example.com",
     "plan": "Claude Ultra Subscription",
     "left": 67
    },
    {
-    "email": "c@three.example",
+    "email": "account3@example.com",
     "plan": "Claude Max Subscription",
     "left": 45
    },
    {
-    "email": "d@four.example",
+    "email": "account4@example.com",
     "plan": null,
     "left": 9
    },
    {
-    "email": "b@two.example",
+    "email": "account2@example.com",
     "plan": "Claude Pro Subscription",
     "left": 0
    }
@@ -36,42 +36,42 @@
     "paceRemaining": 24,
     "segments": [
      {
-      "email": "a@one.example",
+      "email": "account1@example.com",
       "width": 49.62963
      },
      {
-      "email": "c@three.example",
+      "email": "account3@example.com",
       "width": 18.518519
      },
      {
-      "email": "d@four.example",
+      "email": "account4@example.com",
       "width": 3.518519
      },
      {
-      "email": "b@two.example",
+      "email": "account2@example.com",
       "width": 0
      }
     ],
     "usedSegments": [
      {
-      "email": "a@one.example",
+      "email": "account1@example.com",
       "width": 24.444444
      },
      {
-      "email": "b@two.example",
+      "email": "account2@example.com",
       "width": 3.703704
      },
      {
-      "email": "d@four.example",
+      "email": "account4@example.com",
       "width": 0.185185
      },
      {
-      "email": "c@three.example",
+      "email": "account3@example.com",
       "width": 0
      }
     ],
     "unlimited": [
-     "c@three.example"
+     "account3@example.com"
     ],
     "refill": {
      "percent": 25,
@@ -89,37 +89,37 @@
     "paceRemaining": 47,
     "segments": [
      {
-      "email": "a@one.example",
+      "email": "account1@example.com",
       "width": 64.444444
      },
      {
-      "email": "c@three.example",
+      "email": "account3@example.com",
       "width": 8.333333
      },
      {
-      "email": "d@four.example",
+      "email": "account4@example.com",
       "width": 0.333333
      },
      {
-      "email": "b@two.example",
+      "email": "account2@example.com",
       "width": 0
      }
     ],
     "usedSegments": [
      {
-      "email": "c@three.example",
+      "email": "account3@example.com",
       "width": 10.185185
      },
      {
-      "email": "a@one.example",
+      "email": "account1@example.com",
       "width": 9.62963
      },
      {
-      "email": "b@two.example",
+      "email": "account2@example.com",
       "width": 3.703704
      },
      {
-      "email": "d@four.example",
+      "email": "account4@example.com",
       "width": 3.37037
      }
     ],
@@ -138,12 +138,12 @@
   "next": null,
   "accounts": [
    {
-    "email": "f@six.example",
+    "email": "account6@example.com",
     "plan": "ChatGPT Plus Subscription",
     "left": 38
    },
    {
-    "email": "e@five.example",
+    "email": "account5@example.com",
     "plan": "ChatGPT Pro 200 Subscription",
     "left": 29
    }
@@ -159,26 +159,26 @@
     "paceRemaining": 14,
     "segments": [
      {
-      "email": "e@five.example",
+      "email": "account5@example.com",
       "width": 95.238095
      },
      {
-      "email": "f@six.example",
+      "email": "account6@example.com",
       "width": 1.809524
      }
     ],
     "usedSegments": [
      {
-      "email": "f@six.example",
+      "email": "account6@example.com",
       "width": 2.952381
      },
      {
-      "email": "e@five.example",
+      "email": "account5@example.com",
       "width": 0
      }
     ],
     "unlimited": [
-     "e@five.example"
+     "account5@example.com"
     ],
     "refill": {
      "percent": 3,
@@ -196,21 +196,21 @@
     "paceRemaining": 69,
     "segments": [
      {
-      "email": "e@five.example",
+      "email": "account5@example.com",
       "width": 27.619048
      },
      {
-      "email": "f@six.example",
+      "email": "account6@example.com",
       "width": 2.666667
      }
     ],
     "usedSegments": [
      {
-      "email": "e@five.example",
+      "email": "account5@example.com",
       "width": 67.619048
      },
      {
-      "email": "f@six.example",
+      "email": "account6@example.com",
       "width": 2.095238
      }
     ],
@@ -231,13 +231,13 @@
     "paceRemaining": 42,
     "segments": [
      {
-      "email": "e@five.example",
+      "email": "account5@example.com",
       "width": 80
      }
     ],
     "usedSegments": [
      {
-      "email": "e@five.example",
+      "email": "account5@example.com",
       "width": 20
      }
     ],
@@ -256,7 +256,7 @@
   "next": null,
   "accounts": [
    {
-    "email": "g@seven.example",
+    "email": "account7@example.com",
     "plan": null,
     "left": 50
    }
@@ -272,13 +272,13 @@
     "paceRemaining": 35,
     "segments": [
      {
-      "email": "g@seven.example",
+      "email": "account7@example.com",
       "width": 50
      }
     ],
     "usedSegments": [
      {
-      "email": "g@seven.example",
+      "email": "account7@example.com",
       "width": 50
      }
     ],
@@ -299,13 +299,13 @@
     "paceRemaining": 35,
     "segments": [
      {
-      "email": "g@seven.example",
+      "email": "account7@example.com",
       "width": 90
      }
     ],
     "usedSegments": [
      {
-      "email": "g@seven.example",
+      "email": "account7@example.com",
       "width": 10
      }
     ],

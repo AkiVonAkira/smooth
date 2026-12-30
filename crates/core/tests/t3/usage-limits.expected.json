@@ -5,7 +5,7 @@
   "next": null,
   "accounts": [
    {
-    "email": "ada@one.example",
+    "email": "account1@example.com",
     "plan": "Max 5x",
     "left": 76
    }
@@ -21,13 +21,13 @@
     "paceRemaining": 54,
     "segments": [
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 83
      }
     ],
     "usedSegments": [
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 17
      }
     ],
@@ -48,13 +48,13 @@
     "paceRemaining": 56,
     "segments": [
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 76
      }
     ],
     "usedSegments": [
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 24
      }
     ],
@@ -75,13 +75,13 @@
     "paceRemaining": 56,
     "segments": [
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 100
      }
     ],
     "usedSegments": [
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 0
      }
     ],
@@ -96,12 +96,12 @@
   "next": 1798596295000,
   "accounts": [
    {
-    "email": "ben@two.example",
+    "email": "account2@example.com",
     "plan": "Plus",
     "left": 0
    },
    {
-    "email": "ada@one.example",
+    "email": "account1@example.com",
     "plan": "Pro 100",
     "left": 0
    }
@@ -117,21 +117,21 @@
     "paceRemaining": 25,
     "segments": [
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 0
      },
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 0
      }
     ],
     "usedSegments": [
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 83.333333
      },
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 16.666667
      }
     ],
@@ -152,21 +152,21 @@
     "paceRemaining": 94,
     "segments": [
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 6.5
      },
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 0
      }
     ],
     "usedSegments": [
      {
-      "email": "ada@one.example",
+      "email": "account1@example.com",
       "width": 83.333333
      },
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 10.166667
      }
     ],
@@ -185,12 +185,12 @@
   "next": null,
   "accounts": [
    {
-    "email": "ben@two.example",
+    "email": "account2@example.com",
     "plan": "AI Pro",
     "left": 45
    },
    {
-    "email": "cy@three.example",
+    "email": "account3@example.com",
     "plan": "AI Pro",
     "left": 4
    }
@@ -206,21 +206,21 @@
     "paceRemaining": 44,
     "segments": [
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 35
      },
      {
-      "email": "cy@three.example",
+      "email": "account3@example.com",
       "width": 9.5
      }
     ],
     "usedSegments": [
      {
-      "email": "cy@three.example",
+      "email": "account3@example.com",
       "width": 40.5
      },
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 15
      }
     ],
@@ -241,21 +241,21 @@
     "paceRemaining": 73,
     "segments": [
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 22.5
      },
      {
-      "email": "cy@three.example",
+      "email": "account3@example.com",
       "width": 2
      }
     ],
     "usedSegments": [
      {
-      "email": "cy@three.example",
+      "email": "account3@example.com",
       "width": 48
      },
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 27.5
      }
     ],
@@ -276,21 +276,21 @@
     "paceRemaining": null,
     "segments": [
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 50
      },
      {
-      "email": "cy@three.example",
+      "email": "account3@example.com",
       "width": 50
      }
     ],
     "usedSegments": [
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 0
      },
      {
-      "email": "cy@three.example",
+      "email": "account3@example.com",
       "width": 0
      }
     ],
@@ -307,21 +307,21 @@
     "paceRemaining": null,
     "segments": [
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 50
      },
      {
-      "email": "cy@three.example",
+      "email": "account3@example.com",
       "width": 50
      }
     ],
     "usedSegments": [
      {
-      "email": "ben@two.example",
+      "email": "account2@example.com",
       "width": 0
      },
      {
-      "email": "cy@three.example",
+      "email": "account3@example.com",
       "width": 0
      }
     ],

@@ -2,31 +2,31 @@
  "plans": [
   {
    "driver": "antigravity",
-   "email": "cy@three.example",
+   "email": "account3@example.com",
    "plan": "AI Pro",
    "capacity": 1
   },
   {
    "driver": "antigravity",
-   "email": "ben@two.example",
+   "email": "account2@example.com",
    "plan": "AI Pro",
    "capacity": 1
   },
   {
    "driver": "claudeAgent",
-   "email": "ada@one.example",
+   "email": "account1@example.com",
    "plan": "Max 5x",
    "capacity": 5
   },
   {
    "driver": "codex",
-   "email": "ada@one.example",
+   "email": "account1@example.com",
    "plan": "Pro 100",
    "capacity": 5
   },
   {
    "driver": "codex",
-   "email": "Ben@Two.example",
+   "email": "Account2@Example.com",
    "plan": "Plus",
    "capacity": 1
   }
