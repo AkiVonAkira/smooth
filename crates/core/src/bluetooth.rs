@@ -66,17 +66,15 @@ pub fn kind(class: Option<(u16, u16)>, appearance: Option<u16>) -> DeviceKind {
 }
 
 pub fn category(ids: impl IntoIterator<Item = impl AsRef<str>>) -> DeviceKind {
-    let mut found = DeviceKind::Other;
-    for id in ids {
-        match id.as_ref() {
-            "Input.Keyboard" => return DeviceKind::Keyboard,
-            "Input.Mouse" if found == DeviceKind::Other => found = DeviceKind::Mouse,
-            "Input.Gaming" => found = DeviceKind::Gamepad,
-            "Audio.Headphone" | "Communication.Headset" | "Communication.Headset.Bluetooth" => found = DeviceKind::Headphones,
-            _ => {}
-        }
+    let classes = ["Input.Gaming", "Input.Keyboard", "Input.Mouse", "Audio.Headset", "Audio.Headphone", "Communication.Headset"];
+    let rank = |id: &str| classes.iter().position(|prefix| id.starts_with(prefix));
+    match ids.into_iter().filter_map(|id| rank(id.as_ref())).min() {
+        Some(0) => DeviceKind::Gamepad,
+        Some(1) => DeviceKind::Keyboard,
+        Some(2) => DeviceKind::Mouse,
+        Some(_) => DeviceKind::Headphones,
+        None => DeviceKind::Other,
     }
-    found
 }
 
 /// Every device once, those that are connected first. `sound` are the outputs and microphones that belong to one of them, and
@@ -167,6 +165,14 @@ mod tests {
         assert_eq!(category(["Input.Gaming"]), DeviceKind::Gamepad);
         assert_eq!(category(["Communication.Headset.Bluetooth"]), DeviceKind::Headphones);
         assert_eq!(category(["Unknown"]), DeviceKind::Other);
+    }
+    #[test]
+    fn category_priority_is_independent_of_enumeration_order() {
+        let ids = ["Audio.Headset", "Audio.Headphone", "Input.Mouse", "Input.Keyboard", "Input.Gaming.Controller"];
+        for (i, expected) in [DeviceKind::Headphones, DeviceKind::Headphones, DeviceKind::Mouse, DeviceKind::Keyboard, DeviceKind::Gamepad].into_iter().enumerate() {
+            assert_eq!(category(&ids[..=i]), expected);
+            assert_eq!(category(ids[..=i].iter().rev()), expected);
+        }
     }
     fn paired(name: &str, container: u128, low_energy: bool, connected: bool) -> Paired {
         Paired { name: name.into(), container, low_energy, connected, kind: DeviceKind::Other }

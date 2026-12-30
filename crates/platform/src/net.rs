@@ -433,7 +433,28 @@ fn sorts() -> [(bool, Result<HSTRING>); 2] {
     [(false, BluetoothDevice::GetDeviceSelectorFromPairingState(true)), (true, BluetoothLEDevice::GetDeviceSelectorFromPairingState(true))]
 }
 
-fn paired() -> Vec<Bluetooth> {
+#[derive(Default)]
+struct Categories {
+    devices: Vec<(u128, bool)>,
+    kinds: HashMap<u128, DeviceKind>,
+}
+impl Categories {
+    fn fill(&mut self, list: &mut [Bluetooth], mut lookup: impl FnMut(GUID) -> DeviceKind) {
+        let mut devices: Vec<_> = list.iter().map(|d| (d.container, d.connected)).collect();
+        devices.sort_unstable();
+        if self.devices != devices {
+            self.devices = devices;
+            self.kinds.clear();
+        }
+        for d in list {
+            if d.kind == DeviceKind::Other && d.container != 0 {
+                d.kind = *self.kinds.entry(d.container).or_insert_with(|| lookup(GUID::from_u128(d.container)));
+            }
+        }
+    }
+}
+
+fn paired(categories: &mut Categories) -> Vec<Bluetooth> {
     const DEVICE: &HSTRING = h!("System.Devices.Aep.ContainerId");
     const MAJOR: &HSTRING = h!("System.Devices.Aep.Bluetooth.Cod.Major");
     const MINOR: &HSTRING = h!("System.Devices.Aep.Bluetooth.Cod.Minor");
@@ -457,18 +478,34 @@ fn paired() -> Vec<Bluetooth> {
     let levels = if all.iter().any(|d| d.connected) { levels().unwrap_or_default() } else { vec![] };
     let sound: Vec<_> = headset::ends().iter().map(|e| (e.of, e.open)).collect();
     let mut list = devices(all, &levels, &sound);
-    for d in &mut list {
-        if d.kind == DeviceKind::Other && d.container != 0 {
-            d.kind = container_kind(GUID::from_u128(d.container)).unwrap_or_default();
-        }
-    }
+    categories.fill(&mut list, |id| container_kind(id).unwrap_or_default());
     list
 }
 fn container_kind(id: GUID) -> Result<DeviceKind> {
     const CATEGORY: &HSTRING = h!("System.Devices.CategoryIds");
     let d = DeviceInformation::CreateFromIdAsyncWithKindAndAdditionalProperties(&format!("{{{id:?}}}").into(), &names(&[CATEGORY]), DeviceInformationKind::DeviceContainer)?.join()?;
     let ids = d.Properties()?.Lookup(CATEGORY)?.cast::<windows::Foundation::IReferenceArray<HSTRING>>()?.Value()?;
-    Ok(category(ids.iter().map(ToString::to_string)))
+    let ids: Vec<_> = ids.iter().map(ToString::to_string).collect();
+    let kind = category(&ids);
+    if kind == DeviceKind::Keyboard && ids.iter().any(|id| id.starts_with("Input.Mouse")) && mouse_only(id).unwrap_or(false) {
+        return Ok(DeviceKind::Mouse);
+    }
+    Ok(kind)
+}
+fn mouse_only(id: GUID) -> Result<bool> {
+    const HARDWARE: &HSTRING = h!("System.Devices.HardwareIds");
+    let selector = HSTRING::from(format!(r#"System.Devices.ContainerId:="{{{id:?}}}" AND System.Devices.DeviceInstanceId:~<"HID""#));
+    let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(&selector, &names(&[HARDWARE]), DeviceInformationKind::Device)?.join()?;
+    let mut ids = Vec::new();
+    for d in all {
+        let hardware = d.Properties()?.Lookup(HARDWARE)?.cast::<windows::Foundation::IReferenceArray<HSTRING>>()?.Value()?;
+        ids.extend(hardware.iter().map(ToString::to_string));
+    }
+    Ok(only_mouse_usage(&ids))
+}
+fn only_mouse_usage(ids: &[String]) -> bool {
+    let has = |usage| ids.iter().any(|id| id.ends_with(usage));
+    has("UP:0001_U:0002") && !has("UP:0001_U:0006")
 }
 /// What Windows knows about batteries hangs on the devices its drivers have made: of headsets, and of what has the battery
 /// service, which it reads by itself. Nothing is asked of the device.
@@ -559,6 +596,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         let mut watch = Watch::default();
         let mut apps = vpn::Apps::default();
         let mut watchers: Vec<DeviceWatcher> = vec![];
+        let mut categories = Categories::default();
         let mut net = Net::default();
         let mut seen = Seen::default();
         let mut pending: Option<Scan> = None;
@@ -708,7 +746,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
             if net.bluetooth != Some(true) {
                 net.listed(vec![]);
             } else if devices {
-                net.listed(paired());
+                net.listed(paired(&mut categories));
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());
@@ -731,6 +769,39 @@ fn later(tx: &Sender<Cmd>, ms: u64, c: Cmd) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn categories_are_read_once_until_devices_change() {
+        let mut cache = Categories::default();
+        let unknown = Bluetooth { container: 1, connected: true, ..Default::default() };
+        let mut list = [unknown.clone()];
+        cache.fill(&mut list, |_| DeviceKind::Keyboard);
+        list[0] = Bluetooth { battery: Some(50), ..unknown.clone() };
+        cache.fill(&mut list, |_| panic!("battery refresh"));
+        assert_eq!(list[0].kind, DeviceKind::Keyboard);
+        cache.fill(&mut [], |_| unreachable!());
+        list[0] = unknown;
+        cache.fill(&mut list, |_| DeviceKind::Mouse);
+        assert_eq!(list[0].kind, DeviceKind::Mouse);
+    }
+
+    #[test]
+    fn mouse_usage_distinguishes_media_keys_from_a_keyboard() {
+        let mouse = r"HID\VID_1EA8&UP:0001_U:0002".to_owned();
+        let keyboard = r"HID\VID_1EA8&UP:0001_U:0006".to_owned();
+        assert!(only_mouse_usage(&[mouse.clone(), r"HID\VID_1EA8&UP:000C_U:0001".into()]));
+        assert!(!only_mouse_usage(&[mouse, keyboard]));
+        assert!(!only_mouse_usage(&[]));
+    }
+
+    #[test]
+    fn mouse_class_or_appearance_beats_keyboard_media_keys() {
+        for kind in [kind(Some((5, 0x20)), None), kind(None, Some(0x3c2))] {
+            let mut list = [Bluetooth { container: 1, kind, ..Default::default() }];
+            Categories::default().fill(&mut list, |_| category(["Input.Keyboard", "Input.Mouse"]));
+            assert_eq!(list[0].kind, DeviceKind::Mouse);
+        }
+    }
 
     #[test]
     fn an_older_attempt_leaves_a_newer_one_alone() {
