@@ -7,6 +7,7 @@ use crate::ui::*;
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Count, Showing};
 use smooth_core::i18n::{percent, span, tr};
+use smooth_core::layout::{move_item, reorder};
 use smooth_core::usage::pools::*;
 use smooth_core::{rect, Rect};
 
@@ -42,7 +43,72 @@ pub fn width(st: &State) -> f32 {
     }
 }
 fn all(st: &State) -> Vec<Pool> {
-    st.found.pools.pools(|id| st.cfg.ai.accounts.get(id) == Some(&Showing::Hidden), utc(st))
+    let mut all = st.found.pools.pools(|id| st.cfg.ai.accounts.get(id) == Some(&Showing::Hidden), utc(st));
+    in_order(&mut all, st.limits_drag.as_ref().map_or(&st.cfg.ai.order, |d| &d.order));
+    all
+}
+
+/// A card on the pointer. The settings change when it is let go.
+pub struct Held {
+    driver: String,
+    /// How far below its upper edge it is held, and where that edge is.
+    grip: f32,
+    top: f32,
+    /// All services as they stand now.
+    order: Vec<String>,
+}
+/// The service a place in the panel is the head of.
+pub fn head_of(spot: &Spot) -> Option<&String> {
+    match &spot.alt {
+        Act::Open(What::Menu(Menu::LimitsCard(driver))) => Some(driver),
+        _ => None,
+    }
+}
+/// Takes the card of a service at that height of the list.
+pub fn take(st: &mut State, driver: &str, y: f32) {
+    let (now, pools) = (utc(st), all(st));
+    let Some(i) = pools.iter().position(|p| p.driver == driver) else { return };
+    let top = pools[..i].iter().map(|p| card_height(p, now) + GAP).sum();
+    st.limits_drag = Some(Held { driver: driver.into(), grip: y - top, top, order: pools.into_iter().map(|p| p.driver).collect() });
+}
+/// Moves it there, and the others make room.
+pub fn drag(st: &mut State, y: f32) {
+    let (now, mut pools) = (utc(st), all(st));
+    let Some(d) = &mut st.limits_drag else { return };
+    d.top = y - d.grip;
+    let Some(from) = pools.iter().position(|p| p.driver == d.driver) else { return };
+    let mut above = 0.0;
+    let passed = pools.iter().filter(|p| p.driver != d.driver).take_while(|p| {
+        let h = card_height(p, now);
+        above += h + GAP;
+        above - GAP - h / 2.0 < d.top
+    });
+    let to = passed.count();
+    move_item(&mut pools, from, to);
+    d.order = pools.into_iter().map(|p| p.driver).collect();
+}
+/// The new order for the settings.
+pub fn drop(st: &mut State) -> Option<Vec<String>> {
+    Some(reorder(&st.cfg.ai.order, &st.limits_drag.take()?.order))
+}
+/// For pictures: a card held that far from its place.
+pub fn hold(st: &mut State, driver: &str, by: f32) {
+    take(st, driver, 0.0);
+    let y = st.limits_drag.as_ref().map_or(0.0, |_| by);
+    drag(st, y);
+}
+/// The order after a card has changed places with the one above or below it, if there is one.
+pub fn moved(st: &State, driver: &str, up: bool) -> Option<Vec<String>> {
+    let mut order: Vec<String> = all(st).into_iter().map(|p| p.driver).collect();
+    let from = order.iter().position(|d| d == driver)?;
+    let to = if up { from.checked_sub(1)? } else { Some(from + 1).filter(|i| *i < order.len())? };
+    order.swap(from, to);
+    Some(reorder(&st.cfg.ai.order, &order))
+}
+/// What the menu of a card can do. `true`: upwards.
+pub fn moves(st: &State, driver: &str) -> Vec<(bool, Act)> {
+    let act = |up| Some((up, moved(st, driver, up).map(|order| Act::Set(std::rc::Rc::new(move |c| c.ai.order = order.clone())))?));
+    [true, false].into_iter().filter_map(act).collect()
 }
 /// When nobody has heard of a service for a while.
 fn old(p: &Pool, now: i64) -> Option<String> {
@@ -65,9 +131,29 @@ pub fn body(ui: &mut Ui) {
     let (st, now) = (ui.st, utc(ui.st));
     let mut a = ui.p.area();
     let pools = all(st);
+    let mut held = None;
+    let whole = a;
     for p in &pools {
-        card(ui, a.cut_top(card_height(p, now)), p, now);
+        let r = a.cut_top(card_height(p, now));
         a.cut_top(GAP);
+        match st.limits_drag.as_ref().filter(|d| d.driver == p.driver) {
+            Some(d) => {
+                ui.p.fill(r, 16.0, ui.c.track.alpha(ui.c.track.a * 0.5));
+                held = Some((p, r, d.top));
+            }
+            None => card(ui, r, p, now, pools.len() > 1),
+        }
+    }
+    let below = a;
+    if let Some((p, r, top)) = held {
+        let r = rect(r.x, whole.y + top.clamp(0.0, (below.y - GAP - whole.y - r.h).max(0.0)), r.w, r.h);
+        for i in 1..=6 {
+            let by = i as f32 * 1.5;
+            ui.p.fill(rect(r.x - by, r.y - by + 3.0, r.w + 2.0 * by, r.h + 2.0 * by), 16.0 + by, Color::BLACK.alpha(0.05));
+        }
+        ui.p.fill(r, 16.0, ui.c.solid.alpha(1.0));
+        card(ui, r, p, now, true);
+        ui.p.stroke(r, 16.0, 1.0, ui.c.text.alpha(0.18));
     }
     for n in st.found.pools.notices(&pools) {
         ui.text(n, a.cut_top(LINE).inset(4.0, 0.0), 11.5, 400, ui.c.faint);
@@ -95,9 +181,15 @@ fn left(at: i64, now: i64) -> String {
     }
 }
 
-fn card(ui: &mut Ui, r: Rect, p: &Pool, now: i64) {
+/// `moves`: there are others it can change places with.
+fn card(ui: &mut Ui, r: Rect, p: &Pool, now: i64, moves: bool) {
     let c = ui.c;
     ui.card(r);
+    if moves {
+        let s = ui.spot(rect(r.x, r.y, r.w, PAD.1 + HEAD), label(&p.driver), 0.0, Act::None);
+        s.glow = None;
+        s.alt = Act::Open(What::Menu(Menu::LimitsCard(p.driver.clone())));
+    }
     let mut a = r.inset(PAD.0, PAD.1);
     let standings = p.standings();
     head(ui, a.cut_top(HEAD), p, &standings, now);
@@ -135,8 +227,8 @@ fn head(ui: &mut Ui, mut r: Rect, p: &Pool, standings: &[Standing], now: i64) {
     }
     for s in standings[..shown].iter().rev() {
         let account = &p.accounts[s.account];
-        if account.spare > 0 {
-            let n = account.spare.to_string();
+        if let Some(n) = account.spare.filter(|n| *n > 0) {
+            let n = n.to_string();
             let w = ui.p.measure(&n, 11.5, 600) + 1.0;
             ui.text(&n, r.cut_right(w), 11.5, 600, c.text);
             r.cut_right(2.0);
@@ -348,7 +440,7 @@ fn face(ui: &Ui, r: Rect, a: &Account, left: Option<i32>, out: bool) {
     let inner = radius - width - 0.6;
     match initials(a) {
         Some(t) => {
-            let hue = hue(a.email.as_deref().or(a.name.as_deref()).unwrap_or_default()) as f32;
+            let hue = tint(a) as f32;
             ui.p.circle(r.cx(), r.cy(), inner, quiet(oklch(0.85, 0.08, hue)));
             let ink = oklch(0.35, 0.1, hue);
             ui.center(&t, r, r.w * 0.38, 600, if out { ink.alpha(0.7) } else { ink });
@@ -454,6 +546,59 @@ mod tests {
         }
     }
     #[test]
+    fn a_source_of_ones_own_has_the_colours_of_its_services() {
+        let mut st = state();
+        crate::t3limits::demo(&mut st, false, false, true);
+        let pools = all(&st);
+        let plain = colour(&st.pal, "");
+        let grey: Vec<_> = pools.iter().filter(|p| p.driver != "codex" && colour(&st.pal, &p.driver) == plain).map(|p| label(&p.driver)).collect();
+        assert_eq!((pools.len(), grey), (4, vec!["Printer"]));
+        assert!(pools[..3].iter().all(|p| p.driver == "antigravity" || marks::known(label(&p.driver)).is_some()));
+    }
+    fn names(st: &State) -> Vec<String> {
+        all(st).into_iter().map(|p| p.driver).collect()
+    }
+    #[test]
+    fn a_card_goes_where_it_is_dragged_and_stays_there() {
+        let easel = Easel::new();
+        let mut st = state();
+        crate::t3limits::demo(&mut st, true, false, true);
+        assert_eq!(names(&st), ["claudeAgent", "codex", "antigravity", "Printer"]);
+        let size = (WIDTH, height(&st));
+        let draw = |st: &State| easel.draw(st, screen(1080.0), size, body);
+        let heads = |st: &State| draw(st).spots.iter().filter_map(|s| Some((head_of(s)?.clone(), s.r.y))).collect::<Vec<_>>();
+        let before = heads(&st);
+        assert_eq!(before.iter().map(|h| &h.0[..]).collect::<Vec<_>>(), ["claudeAgent", "codex", "antigravity", "Printer"], "each one can be taken by its head");
+        // Codex upwards: a little is not enough, past the middle of Claude is.
+        let y = before[1].1 + 10.0;
+        take(&mut st, "codex", y);
+        drag(&mut st, y - 20.0);
+        assert_eq!(names(&st)[..2], ["claudeAgent", "codex"]);
+        drag(&mut st, y - before[1].1 * 0.7);
+        assert_eq!(names(&st)[..2], ["codex", "claudeAgent"]);
+        assert_eq!(height(&st), size.1);
+        assert_eq!(heads(&st).last().map(|h| &h.0[..]), Some("codex"), "it lies above the others");
+        assert!(st.cfg.ai.order.is_empty(), "nothing is settled yet");
+        // Far below everything is last.
+        drag(&mut st, 9999.0);
+        assert_eq!(names(&st), ["claudeAgent", "antigravity", "Printer", "codex"]);
+        st.cfg.ai.order = drop(&mut st).unwrap();
+        assert!(st.limits_drag.is_none() && drop(&mut st).is_none());
+        assert_eq!(names(&st), ["claudeAgent", "antigravity", "Printer", "codex"]);
+        // What is not there any more keeps its place, and what is new comes last.
+        let own = std::mem::take(&mut st.found.pools);
+        crate::t3limits::demo(&mut st, false, false, false);
+        st.found.pools = Default::default();
+        assert_eq!(names(&st), [""; 0]);
+        st.found.pools = own;
+        st.cfg.ai.order = vec!["cursor".into(), "codex".into(), "gone".into(), "claudeAgent".into()];
+        assert_eq!(names(&st), ["codex", "claudeAgent", "antigravity", "Printer"]);
+        st.cfg.ai.order = moved(&st, "codex", false).unwrap();
+        assert_eq!(st.cfg.ai.order, ["cursor", "claudeAgent", "gone", "codex", "antigravity", "Printer"]);
+        assert_eq!((moved(&st, "claudeAgent", true), moved(&st, "Printer", false), moved(&st, "cursor", true)), (None, None, None));
+        assert_eq!([moves(&st, "claudeAgent").len(), moves(&st, "codex").len()], [1, 2]);
+    }
+    #[test]
     fn times_are_rounded_down() {
         assert_eq!([4979, 59, 1, 0].map(|s| left(1000 + s, 1000)), ["1h 22m", "1m", "1m", "0m"]);
     }
@@ -462,7 +607,7 @@ mod tests {
         assert!(whole(&[80.0, 80.0], 165.0) && !whole(&[80.0, 80.0], 164.0) && whole(&[], 0.0));
         let easel = Easel::new();
         let mut st = state();
-        crate::t3limits::demo(&mut st, true, true);
+        crate::t3limits::demo(&mut st, true, true, false);
         let now = utc(&st);
         let of = |driver| st.found.pools.promotions(driver, now).count();
         assert_eq!([of("claudeAgent"), of("codex"), of("antigravity")], [2, 2, 0]);
@@ -473,7 +618,7 @@ mod tests {
         let easel = Easel::new();
         let mut st = state();
         assert_eq!(height(&st), 0.0);
-        crate::t3limits::demo(&mut st, true, false);
+        crate::t3limits::demo(&mut st, true, false, false);
         let rows = |p: &Pool| PAD.1 * 2.0 + HEAD + p.windows.len() as f32 * ROW;
         let pools = all(&st);
         assert_eq!(pools.iter().map(|p| (label(&p.driver), p.windows.len())).collect::<Vec<_>>(), [("Claude", 3), ("Codex", 2), ("Antigravity", 4)]);

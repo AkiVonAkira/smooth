@@ -558,6 +558,8 @@ pub struct Found {
     pub codex_since: Option<i64>,
     /// Accounts T3 Code knows; `None` when it is not on this PC.
     pub t3: Option<usize>,
+    /// Why it did not answer the last time it was asked.
+    pub t3_trouble: Option<String>,
     /// The same for Orca.
     pub orca: Option<usize>,
     /// The Claude app writes its limits down here.
@@ -641,6 +643,7 @@ fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
     let orca = orca_file().map(|f| if cfg.orca { orca(f) } else { vec![] });
     let mut found = Found {
         codex_since,
+        t3_trouble: None,
         t3: files.map(|_| t3.len()),
         orca: orca.as_ref().map(Vec::len),
         claude,

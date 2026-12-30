@@ -1105,6 +1105,8 @@ pub struct Ai {
     pub count: Count,
     pub detail: Detail,
     pub style: crate::usage::pools::Style,
+    /// The services in the panel, as T3 Code calls them, in the order somebody gave them. Others come after.
+    pub order: Vec<String>,
     /// In the panel one card for each service, with its accounts in short lines.
     pub grouped: bool,
     pub warn: bool,
@@ -1367,6 +1369,7 @@ impl Default for Ai {
             count: Count::Left,
             detail: Detail::Rings,
             style: Default::default(),
+            order: vec![],
             grouped: false,
             warn: true,
             accounts: BTreeMap::new(),

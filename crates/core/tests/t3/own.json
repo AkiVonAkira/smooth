@@ -1,0 +1,42 @@
+{
+ "accounts": [
+  {
+   "name": "Claude Max 5x",
+   "seen": 1798591700,
+   "windows": [
+    { "label": "5h", "used": 17, "minutes": 300, "resets_at": 1798601400 },
+    { "label": "Week", "used": 24, "minutes": 10080, "resets_at": 1798930800 }
+   ]
+  },
+  {
+   "name": "Codex Plus",
+   "seen": 1798591700,
+   "windows": [
+    { "label": "5h", "used": 100, "minutes": 300, "resets_at": 1798599000 },
+    { "label": "Week", "used": 61, "minutes": 10080, "resets_at": 1799105640 }
+   ]
+  },
+  {
+   "name": "Codex Pro 100",
+   "seen": 1798591700,
+   "windows": [{ "label": "Week", "used": 100, "minutes": 10080, "resets_at": 1799105000 }]
+  },
+  {
+   "name": "Gemini AI Pro 1",
+   "seen": 1798591700,
+   "windows": [
+    { "label": "5h", "used": 80.7, "minutes": 300 },
+    { "label": "Week", "used": 96, "minutes": 10080 }
+   ]
+  },
+  {
+   "name": "Antigravity other AI Pro 1",
+   "seen": 1798591700,
+   "windows": [
+    { "label": "5h", "used": 0, "minutes": 300 },
+    { "label": "Week", "used": 0, "minutes": 10080 }
+   ]
+  },
+  { "name": "Printer", "seen": 1798591700, "windows": [{ "label": "Pages", "used": 30, "of": 120 }] }
+ ]
+}

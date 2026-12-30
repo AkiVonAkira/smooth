@@ -1,0 +1,16 @@
+{
+ "accounts": [
+  {
+   "driver": "claudeAgent",
+   "email": "Ada@One.example",
+   "checkedAt": "2026-12-30T00:45:05.158Z",
+   "availableCount": 1,
+   "nextExpiresAt": "2027-03-09T07:59:00Z",
+   "nextCreditId": "grant-1",
+   "options": [{ "creditId": "grant-1", "label": "A reset", "availableCount": 1, "expiresAt": "2027-03-09T07:59:00Z" }]
+  },
+  { "driver": "codex", "email": "ben@two.example", "availableCount": 3, "nextCreditId": "grant-2" },
+  { "driver": "claudeAgent", "email": "cy@three.example", "availableCount": 0 }
+ ],
+ "version": 1
+}

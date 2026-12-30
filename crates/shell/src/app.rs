@@ -2136,6 +2136,7 @@ impl App {
         self.cancel(Tick::StartGroup);
         self.st.tray_drag = None;
         self.st.app_drag = None;
+        self.st.limits_drag = None;
         self.gfx.recover();
         if self.build().is_ok() {
             // Another screen may have other pins.

@@ -9,6 +9,9 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::io::Read;
 
+mod kept;
+pub use kept::Kept;
+
 /// What the panel of the AI limits shows: a bar for all accounts of a service together, or a card for each account.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -20,9 +23,9 @@ pub enum Style {
 
 /// What T3 Code calls a service, how it is written, and what else people call it.
 const DRIVERS: [(&str, &str, &[&str]); 11] = [
-    ("claudeAgent", "Claude", &["claude", "claude code", "anthropic"]),
+    ("claudeAgent", "Claude", &["claude code", "claude", "anthropic"]),
     ("codex", "Codex", &["openai", "chatgpt"]),
-    ("antigravity", "Antigravity", &[]),
+    ("antigravity", "Antigravity", &["gemini"]),
     ("cursor", "Cursor", &[]),
     ("grok", "Grok", &[]),
     ("githubCopilot", "GitHub Copilot", &["copilot"]),
@@ -32,11 +35,18 @@ const DRIVERS: [(&str, &str, &[&str]); 11] = [
     ("pi", "Pi", &[]),
     ("fx", "fx", &[]),
 ];
+/// The service a name begins with, and the rest of the name: `Codex Pro 100`, `Gemini AI Pro`.
+fn service(name: &str) -> Option<(&'static str, &str)> {
+    let name = name.trim();
+    let rest = |word: &str| {
+        let (start, rest) = name.split_at_checked(word.len())?;
+        (start.eq_ignore_ascii_case(word) && !rest.starts_with(char::is_alphanumeric)).then(|| rest.trim())
+    };
+    DRIVERS.iter().find_map(|(d, label, more)| Some((*d, more.iter().chain([label, d]).find_map(|w| rest(w))?)))
+}
 /// The service somebody means, or what they wrote if it is none of those.
 fn driver(maker: &str) -> String {
-    let m = maker.trim().to_lowercase();
-    let known = DRIVERS.iter().find(|(d, label, more)| d.to_lowercase() == m || label.to_lowercase() == m || more.contains(&m.as_str()));
-    known.map_or(maker.trim(), |d| d.0).to_string()
+    service(maker).map_or(maker.trim(), |s| s.0).to_string()
 }
 /// The one behind an instance: `antigravity`, `codex_work`.
 fn driver_of_instance(id: &str) -> Option<&'static str> {
@@ -46,7 +56,7 @@ pub fn label(driver: &str) -> &str {
     DRIVERS.iter().find(|d| d.0 == driver).map_or(driver, |d| d.1)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Kind {
     Session,
     Weekly,
@@ -54,7 +64,7 @@ pub enum Kind {
     Other,
 }
 /// One limit of an account.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Cap {
     pub id: String,
     pub kind: Kind,
@@ -64,23 +74,28 @@ pub struct Cap {
     /// Unix seconds, like all times here.
     pub resets_at: Option<i64>,
     pub minutes: Option<f64>,
+    #[serde(skip)]
     pub worth: Option<Money>,
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Account {
     /// The `Plan` it is on the bar and in the settings. Never the one T3 Code uses, which has an address in it.
     pub id: String,
     pub driver: String,
     pub name: Option<String>,
-    /// Only for the initials, their colour and the plan. It is not shown.
+    /// Only for the initials, their colour and the plan. It is not shown and not written down.
+    #[serde(skip)]
     pub email: Option<String>,
+    /// The initials and the colour, where the address is not known any more.
+    face: Option<(String, u32)>,
     pub plan: Option<String>,
     /// How many times the smallest paid plan that is, if somebody said.
     pub capacity: Option<f64>,
     pub seen: i64,
     pub caps: Vec<Cap>,
-    /// How often a limit can still be reset by hand.
-    pub spare: u32,
+    /// How often a limit can still be reset by hand, if somebody said.
+    pub spare: Option<u32>,
+    #[serde(skip)]
     pub balance: Option<Money>,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -438,6 +453,9 @@ impl Pooled {
 
 /// `accountInitials` for an address. A name gives the first letters of its first word and its last.
 pub fn initials(a: &Account) -> Option<String> {
+    if let (None, Some(f)) = (&a.email, &a.face) {
+        return Some(f.0.clone());
+    }
     let first = |s: &str| s.chars().next().map(String::from).unwrap_or_default();
     let letters = match (&a.email, &a.name) {
         (Some(e), _) => {
@@ -445,15 +463,26 @@ pub fn initials(a: &Account) -> Option<String> {
             [parts.next(), parts.next()].into_iter().flatten().map(first).collect::<String>()
         }
         (None, Some(n)) if !n.eq_ignore_ascii_case(label(&a.driver)) => {
-            let mut words = n.split_whitespace();
+            // What all accounts of a service have in their names says nothing.
+            let mut words = service(n).map_or(n.as_str(), |s| s.1).split_whitespace();
             [words.next(), words.next_back()].into_iter().flatten().map(first).collect()
         }
         _ => return None,
     };
     Some(if letters.is_empty() { "?".into() } else { letters.to_uppercase() })
 }
+/// The colour behind the initials, as an angle.
+pub fn tint(a: &Account) -> u32 {
+    match (&a.email, &a.face) {
+        (None, Some(f)) => f.1,
+        _ => hue(a.email.as_deref().or(a.name.as_deref()).unwrap_or_default()),
+    }
+}
+fn face(a: &Account) -> Option<(String, u32)> {
+    Some((initials(a)?, tint(a)))
+}
 /// `accountHue`, in degrees.
-pub fn hue(who: &str) -> u32 {
+fn hue(who: &str) -> u32 {
     who.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)).unsigned_abs() % 360
 }
 
@@ -539,7 +568,7 @@ fn anonymous(notice: &str) -> String {
 }
 impl Account {
     fn new(id: impl Into<String>, driver: &str) -> Account {
-        Account { id: id.into(), driver: driver.into(), name: None, email: None, plan: None, capacity: None, seen: 0, caps: vec![], spare: 0, balance: None }
+        Account { id: id.into(), driver: driver.into(), name: None, email: None, face: None, plan: None, capacity: None, seen: 0, caps: vec![], spare: None, balance: None }
     }
 }
 fn cap(w: &Value) -> Option<Cap> {
@@ -578,7 +607,7 @@ fn account(v: &Value) -> Option<Account> {
         email: text(v, "email").map(String::from),
         plan: text(v, "plan").map(String::from),
         seen: limits.get("checkedAt").and_then(moment).unwrap_or(0),
-        spare: limits.pointer("/resetCredits/availableCount").and_then(Value::as_u64).unwrap_or(0) as u32,
+        spare: limits.pointer("/resetCredits/availableCount").and_then(Value::as_u64).map(|n| n as u32),
         caps: caps(limits)?,
         ..Account::new(id, driver)
     })
@@ -636,7 +665,7 @@ fn plans_of(url: &str) -> Option<String> {
 }
 
 /// More of a service for a while.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Promotion {
     pub driver: String,
     pub label: String,
@@ -648,10 +677,14 @@ pub struct Promotion {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plans {
     plans: Vec<(String, String, String, f64)>,
+    /// Resets that only the hub knows of.
+    spares: Vec<(String, String, u32)>,
     pub promotions: Vec<Promotion>,
+    /// From the last time this ran, until a hub answers.
+    known: Vec<kept::Known>,
 }
 impl Plans {
-    pub const NONE: Plans = Plans { plans: vec![], promotions: vec![] };
+    pub const NONE: Plans = Plans { plans: vec![], spares: vec![], promotions: vec![], known: vec![] };
     pub fn read(json: &str) -> Option<Plans> {
         let v: Value = serde_json::from_str(json).ok().filter(|v: &Value| v["version"] == 1)?;
         let plan = |p: &Value| Some((text(p, "driver")?.into(), text(p, "email")?.to_lowercase(), text(p, "plan")?.into(), num(p, &["capacity"])?));
@@ -667,22 +700,40 @@ impl Plans {
         };
         let all = |k: &str| v.get(k).and_then(Value::as_array).into_iter().flatten();
         v.get("plans")?.as_array()?;
-        Some(Plans { plans: all("plans").filter_map(plan).collect(), promotions: all("promotions").filter_map(promotion).collect() })
+        Some(Plans { plans: all("plans").filter_map(plan).collect(), promotions: all("promotions").filter_map(promotion).collect(), ..Plans::NONE })
+    }
+    /// What `/fork/t3-resets` answers: T3 Code does not ask Claude for them.
+    pub fn read_resets(json: &str) -> Option<Plans> {
+        let v: Value = serde_json::from_str(json).ok().filter(|v: &Value| v["version"] == 1)?;
+        let reset = |a: &Value| {
+            text(a, "nextCreditId")?;
+            let n = a.get("availableCount")?.as_u64().filter(|n| *n > 0)?;
+            Some((text(a, "driver")?.into(), text(a, "email")?.to_lowercase(), n as u32))
+        };
+        Some(Plans { spares: v.get("accounts")?.as_array()?.iter().filter_map(reset).collect(), ..Plans::NONE })
+    }
+    /// The address beside that of the plans.
+    pub fn resets_of(plans: &str) -> String {
+        plans.replace("/fork/t3-plans", "/fork/t3-resets")
     }
     pub fn add(&mut self, more: Plans) {
         self.plans.extend(more.plans);
+        self.spares.extend(more.spares);
         for p in more.promotions {
             if !self.promotions.contains(&p) {
                 self.promotions.push(p);
             }
         }
     }
-    /// `withAccountPlans`.
+    /// `withAccountPlans` and `hubResetsFor`.
     fn tell(&self, a: &mut Account) {
-        let Some(email) = a.email.as_ref().map(|e| e.to_lowercase()) else { return };
-        if let Some(p) = self.plans.iter().rfind(|p| p.0 == a.driver && p.1 == email) {
-            (a.plan, a.capacity) = (Some(p.2.clone()), Some(p.3));
+        if let Some(email) = a.email.as_ref().map(|e| e.to_lowercase()) {
+            if let Some(p) = self.plans.iter().rfind(|p| p.0 == a.driver && p.1 == email) {
+                (a.plan, a.capacity) = (Some(p.2.clone()), Some(p.3));
+            }
+            a.spare = a.spare.or_else(|| Some(self.spares.iter().find(|s| s.0 == a.driver && s.1 == email)?.2));
         }
+        self.known.iter().for_each(|k| k.tell(a));
     }
 }
 
@@ -709,17 +760,25 @@ impl Board {
     }
 }
 /// Puts what T3 Code says beside what else was found, `plans`, and gives back both: what the bar and the settings show, and what the panel does.
-/// Of two readings of one account the newer one counts, for all of them.
+/// The services in the order somebody gave them; the others stay as they are and come after.
+pub fn in_order(pools: &mut [Pool], order: &[String]) {
+    pools.sort_by_key(|p| order.iter().position(|d| *d == p.driver).unwrap_or(usize::MAX));
+}
+/// Of two readings of one account the newer one counts, for all of them. Of a service T3 Code knows, its accounts are all there are: what somebody
+/// wrote down by hand is one of them or, if nobody can say which, is left out.
 pub fn board(mut plans: Vec<Plan>, report: Option<&Report>, told: &Plans, now: i64) -> (Vec<Plan>, Board) {
     let report = report.cloned().unwrap_or_default();
     let mut accounts = report.accounts;
     accounts.iter_mut().for_each(|a| told.tell(a));
     let from_t3 = accounts.len();
     let mut met = vec![];
-    for p in &plans {
+    plans.retain(|p| {
         let new = Account::from(p);
         let known = &mut accounts[..from_t3];
-        let at = known.iter().position(|a| a.id == p.id).or_else(|| known.iter().position(|a| same(a, &new, now)));
+        let at = known.iter().position(|a| a.id == p.id).or_else(|| known.iter().position(|a| same(a, &new, now))).or_else(|| by_plan(known, &new).filter(|_| by_hand(p)));
+        if at.is_none() && by_hand(p) && known.iter().any(|a| a.driver == new.driver) {
+            return false;
+        }
         met.push(at);
         // What the tools left here does not say whose it is. T3 Code does, so without a clock to compare it is the one that counts.
         let nobody = !by_hand(p) && new.caps.iter().all(|c| c.resets_at.is_none()) && p.balance.is_none();
@@ -732,7 +791,8 @@ pub fn board(mut plans: Vec<Plan>, report: Option<&Report>, told: &Plans, now: i
         } else if !(nobody && known.iter().any(|a| a.driver == new.driver)) {
             accounts.push(new);
         }
-    }
+        true
+    });
     let known = &accounts[..from_t3];
     let name = |i: usize| {
         let a = &known[i];
@@ -749,8 +809,8 @@ pub fn board(mut plans: Vec<Plan>, report: Option<&Report>, told: &Plans, now: i
         if by_hand(p) {
             // Only the limits somebody asked for.
             for w in &mut p.windows {
-                if let Some(n) = now.windows.iter().find(|n| n.label == w.label && n.length == w.length) {
-                    *w = Window { worth: w.worth.take().or_else(|| n.worth.clone()), ..n.clone() };
+                if let Some(n) = now.windows.iter().find(|n| plain(&n.label) == plain(&w.label) && n.length == w.length) {
+                    *w = Window { label: std::mem::take(&mut w.label), worth: w.worth.take().or_else(|| n.worth.clone()), ..n.clone() };
                     p.seen = now.seen;
                 }
             }
@@ -768,11 +828,19 @@ pub fn board(mut plans: Vec<Plan>, report: Option<&Report>, told: &Plans, now: i
 fn by_hand(p: &Plan) -> bool {
     p.id.contains('#')
 }
+/// The only one of that service with the same plan.
+fn by_plan(known: &[Account], new: &Account) -> Option<usize> {
+    let plan = plan_name(new)?;
+    let mut all = known.iter().enumerate().filter(|(_, a)| a.driver == new.driver && plan_name(a).is_some_and(|p| p.eq_ignore_ascii_case(plan)));
+    all.next().filter(|_| all.next().is_none()).map(|x| x.0)
+}
+/// How much newer something written by hand has to be: T3 Code looks every few minutes, and as long as it does, its numbers are shown.
+const LATE: i64 = 900;
 impl Account {
     /// Another reading of this one. The newer one counts, but it may not speak of every limit, and when one starts over is as true as before if
     /// only the older one says it.
     fn hear(&mut self, other: Account, by_hand: bool) {
-        let (seen, newer) = (self.seen, other.seen > self.seen);
+        let (seen, newer) = (self.seen, other.seen > self.seen + if by_hand { LATE } else { 0 });
         for c in other.caps {
             match self.caps.iter_mut().find(|o| o.kind == c.kind && o.label.eq_ignore_ascii_case(&c.label)) {
                 Some(o) if newer => {
@@ -787,7 +855,7 @@ impl Account {
         if newer {
             self.seen = other.seen;
             // Not every reading tells of them.
-            self.spare = if other.spare > 0 { other.spare } else { self.spare };
+            self.spare = other.spare.or(self.spare);
             self.balance = other.balance.or(self.balance.take());
         }
     }
@@ -818,6 +886,15 @@ fn same(a: &Account, b: &Account, now: i64) -> bool {
 }
 /// Limits on everything, which Smooth has no word for.
 const WHOLE: [&str; 4] = ["Session", "Weekly", "Monthly", "Overall"];
+/// The name of a limit in small letters, and nothing if it only says how long it is.
+fn plain(label: &str) -> String {
+    let l = label.trim().to_lowercase();
+    if ["session", "5h", "week", "weekly", "7d", "month", "monthly", "30d", "overall"].contains(&&l[..]) {
+        String::new()
+    } else {
+        l
+    }
+}
 impl From<&Account> for Plan {
     fn from(a: &Account) -> Plan {
         let window = |c: &Cap| Window {
@@ -828,12 +905,22 @@ impl From<&Account> for Plan {
             worth: c.worth.clone(),
         };
         let windows = a.caps.iter().map(window).collect();
-        Plan { id: a.id.clone(), name: called(a), maker: label(&a.driver).into(), windows, balance: a.balance.clone(), seen: a.seen, spare: a.spare }
+        Plan { id: a.id.clone(), name: called(a), maker: label(&a.driver).into(), windows, balance: a.balance.clone(), seen: a.seen, spare: a.spare.unwrap_or(0) }
     }
 }
 impl From<&Plan> for Account {
     fn from(p: &Plan) -> Account {
         let driver = driver(&p.maker);
+        // Somebody may have called it like its plan.
+        let plan = service(&p.name).filter(|s| by_hand(p) && s.0 == driver && !s.1.is_empty()).map(|s| s.1.to_string());
+        let capacity = plan.as_deref().and_then(|plan| {
+            let sizes: &[_] = match &driver[..] {
+                "codex" => &[("Plus", 1.0), ("Pro 100", 5.0), ("Pro 200", 20.0)],
+                "claudeAgent" => &[("Pro", 1.0), ("Max 5x", 5.0), ("Max 20x", 20.0)],
+                _ => &[],
+            };
+            sizes.iter().find(|s| s.0.eq_ignore_ascii_case(plan)).map(|s| s.1)
+        });
         let one = |w: &Window| {
             let kind = match w.length / DAY {
                 _ if w.length <= 0 => Kind::Other,
@@ -841,7 +928,8 @@ impl From<&Plan> for Account {
                 2..=10 => Kind::Weekly,
                 _ => Kind::Monthly,
             };
-            let word: String = w.label.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("_");
+            let name = if kind == Kind::Other { w.label.to_lowercase() } else { plain(&w.label) };
+            let word: String = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("_");
             // The names T3 Code has for them, so that the accounts it does not know come into the same pool.
             let id = match (driver.as_str(), kind, word.as_str()) {
                 ("claudeAgent", Kind::Session, "") => "five_hour".into(),
@@ -852,10 +940,19 @@ impl From<&Plan> for Account {
                 (_, k, "") => format!("{k:?}").to_lowercase(),
                 (_, k, w) => format!("{w}-{}", format!("{k:?}").to_lowercase()),
             };
-            let label = if w.label.is_empty() { ["Session", "Weekly", "Monthly", "Limit"][kind as usize].into() } else { w.label.clone() };
+            let label = if name.is_empty() { ["Session", "Weekly", "Monthly", "Limit"][kind as usize].into() } else { w.label.clone() };
             Cap { id, kind, label, used: w.used as f64, resets_at: (w.resets_at > 0).then_some(w.resets_at), minutes: (w.length > 0).then_some(w.length as f64 / 60.0), worth: w.worth.clone() }
         };
-        Account { name: Some(p.name.clone()), seen: p.seen, caps: p.windows.iter().map(one).collect(), spare: p.spare, balance: p.balance.clone(), ..Account::new(p.id.clone(), &driver) }
+        Account {
+            name: Some(p.name.clone()),
+            plan,
+            capacity,
+            seen: p.seen,
+            caps: p.windows.iter().map(one).collect(),
+            spare: (p.spare > 0).then_some(p.spare),
+            balance: p.balance.clone(),
+            ..Account::new(p.id.clone(), &driver)
+        }
     }
 }
 

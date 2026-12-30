@@ -3,7 +3,7 @@
 use crate::jobs::{Found, Link, Msg};
 use crate::state::State;
 use smooth_core::config::Ai;
-use smooth_core::usage::pools::{board, Plans, Promotion, Report};
+use smooth_core::usage::pools::{board, Kept, Plans, Promotion, Report};
 use smooth_core::usage::Plan;
 use smooth_platform::ask::{talk_while, Next};
 use smooth_platform::{agents, util, web};
@@ -15,12 +15,13 @@ use std::time::Duration;
 
 /// It takes three to six seconds.
 const PATIENCE: Duration = Duration::from_secs(15);
-/// Seconds between two questions, however the last one went.
+/// Seconds between two questions, and until the next one when there was no answer.
 const AGAIN: i64 = 300;
+const RETRY: i64 = 60;
 /// The same for the plans, which hardly ever change.
 const PLANS: i64 = 600;
-/// An answer that old is no longer worth more than what lies on the disk.
-const OLD: i64 = 86400;
+/// An answer that old is no longer worth more than what lies on the disk. The panel says how old it is long before.
+const OLD: i64 = 7 * 86400;
 
 struct Memory {
     /// When it was last asked.
@@ -29,12 +30,39 @@ struct Memory {
     report: Option<(i64, Report)>,
     plans_at: Option<i64>,
     plans: Plans,
+    /// Why there was no answer the last time.
+    trouble: Option<String>,
+    /// Whether the answer from before this start was looked for.
+    opened: bool,
 }
 static MEMORY: Mutex<Memory> = Mutex::new(Memory::NEW);
 /// Whether the island, the panel or its settings can be seen right now.
 static WATCHED: AtomicBool = AtomicBool::new(false);
 impl Memory {
-    const NEW: Memory = Memory { at: None, report: None, plans_at: None, plans: Plans::NONE };
+    const NEW: Memory = Memory { at: None, report: None, plans_at: None, plans: Plans::NONE, trouble: None, opened: false };
+    /// What to write down for the next start.
+    fn text(&self) -> Option<String> {
+        self.report.as_ref().map(|(at, r)| Kept::new(*at, r, &self.plans).text())
+    }
+    /// The answer from before this start counts until there is a new one.
+    fn open(&mut self, read: impl Fn() -> Option<String>) {
+        if !std::mem::replace(&mut self.opened, true) && self.report.is_none() {
+            if let Some(k) = read().and_then(|t| Kept::read(&t)) {
+                let at = k.at;
+                let (report, plans) = k.open();
+                (self.report, self.plans) = (Some((at, report)), plans);
+            }
+        }
+    }
+}
+fn kept() -> PathBuf {
+    util::data_dir().join("t3-limits.json")
+}
+fn keep(m: &Mutex<Memory>) {
+    let text = m.lock().unwrap().text();
+    if let Some(t) = text {
+        let _ = smooth_core::store::write_atomic(&kept(), t.as_bytes());
+    }
 }
 fn within(time: i64, at: Option<i64>, now: i64) -> bool {
     at.is_some_and(|t| (0..time).contains(&(now - t)))
@@ -42,8 +70,12 @@ fn within(time: i64, at: Option<i64>, now: i64) -> bool {
 
 /// Puts what T3 Code said last beside what was found, for the panel, the bar and the settings.
 pub fn pool(cfg: &Ai, all: &mut Vec<Plan>, found: &mut Found) {
-    let m = MEMORY.lock().unwrap();
+    let mut m = MEMORY.lock().unwrap();
+    if cfg.t3 {
+        m.open(|| util::read(kept()));
+    }
     let now = util::now();
+    found.t3_trouble = m.trouble.clone();
     let report = m.report.as_ref().filter(|r| cfg.t3 && within(OLD, Some(r.0), now)).map(|r| &r.1);
     if let Some(r) = report {
         found.t3 = Some(r.accounts.len());
@@ -62,8 +94,8 @@ fn watched() -> bool {
 /// What came of a question.
 enum Answer {
     Good(Report),
-    /// None, or one that makes no sense.
-    Bad,
+    /// None, or one that makes no sense, and why.
+    Bad(String),
     /// Nobody wants to know any more.
     Unwanted,
 }
@@ -78,9 +110,31 @@ struct World<W: Fn() -> bool, R: Fn() -> Answer, F: Fn(&str) -> Option<Plans>, T
 
 /// Asks again if it is time to and somebody would see the answer. `true` if there is something new to tell.
 pub fn ask(link: &Link, cfg: &Ai) -> bool {
-    let run = || find().map_or(Answer::Bad, |exe| run(&exe, watched));
-    let fetch = |url: &str| Plans::read(&web::get(url).ok()?);
-    ask_in(&MEMORY, cfg, World { watched, run, fetch, tell: || link.send(Msg::MoreLimits) })
+    if !cfg.t3 {
+        let _ = std::fs::remove_file(kept());
+    }
+    let run = || find().map_or_else(|| Answer::Bad("t3.exe was not found".into()), |exe| run(&exe, watched));
+    let tell = || {
+        keep(&MEMORY);
+        link.send(Msg::MoreLimits);
+    };
+    let new = ask_in(&MEMORY, cfg, World { watched, run, fetch, tell });
+    if new {
+        keep(&MEMORY);
+    }
+    new
+}
+/// The plans and offers of a hub, and the resets it knows of. One of the two is worth having as well.
+fn fetch(url: &str) -> Option<Plans> {
+    let plans = Plans::read(&web::get(url).ok()?);
+    let resets = web::get(&Plans::resets_of(url)).ok().and_then(|t| Plans::read_resets(&t));
+    match (plans, resets) {
+        (Some(mut p), Some(r)) => {
+            p.add(r);
+            Some(p)
+        }
+        (p, r) => p.or(r),
+    }
 }
 fn ask_in(memory: &Mutex<Memory>, cfg: &Ai, world: World<impl Fn() -> bool, impl Fn() -> Answer, impl Fn(&str) -> Option<Plans>, impl Fn()>) -> bool {
     let now = util::now();
@@ -107,7 +161,11 @@ fn ask_in(memory: &Mutex<Memory>, cfg: &Ai, world: World<impl Fn() -> bool, impl
         let report = match answer {
             Answer::Good(r) => r,
             // The last good one stays.
-            Answer::Bad => return false,
+            Answer::Bad(why) => {
+                m.at = Some(now - AGAIN + RETRY);
+                // Only the settings show it.
+                return m.trouble.replace(why.clone()) != Some(why);
+            }
             Answer::Unwanted => {
                 m.at = before;
                 // Somebody may look again already.
@@ -115,7 +173,7 @@ fn ask_in(memory: &Mutex<Memory>, cfg: &Ai, world: World<impl Fn() -> bool, impl
             }
         };
         let hubs = report.hubs.clone();
-        m.report = Some((util::now(), report));
+        (m.report, m.trouble) = (Some((util::now(), report)), None);
         if hubs.is_empty() || !(world.watched)() || within(PLANS, m.plans_at, now) {
             return true;
         }
@@ -148,15 +206,19 @@ fn run(exe: &Path, wanted: impl Fn() -> bool) -> Answer {
         return Answer::Unwanted;
     }
     match talk_while(exe, &["usage", "limits"], &util::data_dir(), PATIENCE, None, hear, &wanted) {
-        Ok(true) => Report::read(&all).map_or(Answer::Bad, |mut r| {
-            // The command does not say where the hubs are.
-            if let Some(settings) = agents::root().and_then(|t3| File::open(t3.join(r"userdata\settings.json")).ok()) {
-                r.add_hubs(settings);
-            }
-            Answer::Good(r)
-        }),
+        Ok(true) => Report::read(&all).map_or_else(
+            || Answer::Bad(if all.trim().is_empty() { "it said nothing" } else { "its answer made no sense" }.into()),
+            |mut r| {
+                // The command does not say where the hubs are.
+                if let Some(settings) = agents::root().and_then(|t3| File::open(t3.join(r"userdata\settings.json")).ok()) {
+                    r.add_hubs(settings);
+                }
+                Answer::Good(r)
+            },
+        ),
         _ if !wanted() => Answer::Unwanted,
-        _ => Answer::Bad,
+        Ok(false) => Answer::Bad(format!("it took longer than {} seconds", PATIENCE.as_secs())),
+        Err(e) => Answer::Bad(format!("it did not start: {e}")),
     }
 }
 
@@ -181,13 +243,15 @@ fn numbers(version: &str) -> Vec<u64> {
 }
 
 /// For pictures: what T3 Code answers, with made-up accounts, as if it were now. Without it, the accounts there are. `many`: more offers at once.
-pub fn demo(st: &mut State, t3: bool, many: bool) {
+/// `own`: the same accounts from a page of one's own, with other names.
+pub fn demo(st: &mut State, t3: bool, many: bool, own: bool) {
+    const READ: i64 = 1_798_591_752;
     let now = util::now();
     let mut told = Plans::default();
     let report = t3.then(|| {
-        const READ: i64 = 1_798_591_752;
         let mut r = Report::read(include_str!("../../core/tests/t3/usage-limits.json")).unwrap_or_default();
         told = Plans::read(include_str!("../../core/tests/t3/plans.json")).unwrap_or_default();
+        told.add(Plans::read_resets(include_str!("../../core/tests/t3/resets.json")).unwrap_or_default());
         r.accounts.iter_mut().for_each(|a| {
             a.seen = now;
             a.caps.iter_mut().filter_map(|c| c.resets_at.as_mut()).for_each(|at| *at += now - READ);
@@ -200,6 +264,13 @@ pub fn demo(st: &mut State, t3: bool, many: bool) {
         st.accounts.clear();
         r
     });
+    if own {
+        st.accounts = smooth_core::usage::own(include_str!("../../core/tests/t3/own.json"), "own", now);
+        for p in &mut st.accounts {
+            p.seen += now - READ;
+            p.windows.iter_mut().filter(|w| w.resets_at > 0).for_each(|w| w.resets_at += now - READ);
+        }
+    }
     (st.accounts, st.found.pools) = board(std::mem::take(&mut st.accounts), report.as_ref(), &told, now);
 }
 
@@ -299,8 +370,65 @@ mod tests {
         let (m, looks) = (Mutex::new(Memory::NEW), Cell::new(true));
         asked(&m, &looks, good);
         m.lock().unwrap().at = None;
-        assert_eq!(asked(&m, &looks, || Answer::Bad), (false, 1));
-        assert_eq!(m.lock().unwrap().report.as_ref().map(|r| r.1.accounts.len()), Some(5));
+        let bad = || Answer::Bad("it said nothing".into());
+        assert_eq!(asked(&m, &looks, bad), (true, 1), "the settings say why");
+        let next = |m: &Mutex<Memory>| m.lock().unwrap().at.unwrap() + AGAIN - util::now();
+        assert!((RETRY - 5..=RETRY).contains(&next(&m)), "it is asked again soon");
+        {
+            let m = m.lock().unwrap();
+            assert_eq!((m.report.as_ref().map(|r| r.1.accounts.len()), m.trouble.as_deref()), (Some(5), Some("it said nothing")));
+        }
+        m.lock().unwrap().at = None;
+        assert_eq!(asked(&m, &looks, bad), (false, 1), "nothing new");
+        m.lock().unwrap().at = None;
+        assert!(asked(&m, &looks, good).0 && m.lock().unwrap().trouble.is_none());
+    }
+    #[test]
+    fn a_program_that_does_not_answer_says_why() {
+        let dir = std::env::temp_dir().join(format!("smooth-t3-says-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let why = |script: &str| {
+            let exe = dir.join("t3.cmd");
+            std::fs::write(&exe, script).unwrap();
+            match run(&exe, || true) {
+                Answer::Bad(why) => why,
+                _ => panic!("{script}"),
+            }
+        };
+        let says = [why("@exit /b 1\r\n"), why("@echo unknown command\r\n@exit /b 1\r\n")];
+        let Answer::Bad(none) = run(&dir.join("none.exe"), || true) else { panic!() };
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(says, ["it said nothing", "its answer made no sense"]);
+        assert!(none.starts_with("it did not start"), "{none}");
+    }
+    /// What the panel showed after a start: grey cards of a page of one's own, until T3 Code had answered, and for five minutes more if it had not.
+    #[test]
+    fn the_last_answer_is_shown_until_there_is_a_new_one() {
+        let now = util::now();
+        let shows = |m: &Memory| {
+            let mut own = smooth_core::usage::own(include_str!("../../core/tests/t3/own.json"), "own", now);
+            own.retain(|p| p.name != "Printer");
+            let (_, b) = board(own, m.report.as_ref().map(|r| &r.1), &m.plans, now);
+            b.pools(|_| false, now).iter().map(|p| p.accounts.len()).collect::<Vec<_>>()
+        };
+        let (m, looks) = (Mutex::new(Memory::NEW), Cell::new(true));
+        asked(&m, &looks, good);
+        let whole = shows(&m.lock().unwrap());
+        let file = m.lock().unwrap().text().unwrap();
+        // A new start. The question is still running, and then there is no answer.
+        let m = Mutex::new(Memory::NEW);
+        m.lock().unwrap().open(|| Some(file.clone()));
+        assert_eq!(shows(&m.lock().unwrap()), whole);
+        asked(&m, &looks, || {
+            assert_eq!(shows(&m.lock().unwrap()), whole);
+            Answer::Bad("no".into())
+        });
+        assert_eq!(shows(&m.lock().unwrap()), whole);
+        // It is read once, and nothing in it is no problem.
+        m.lock().unwrap().open(|| panic!());
+        let mut none = Memory::NEW;
+        none.open(|| None);
+        assert!(none.report.is_none());
     }
     #[test]
     fn a_hub_is_asked_only_if_it_has_an_address_and_somebody_looks() {
@@ -312,7 +440,7 @@ mod tests {
                 urls.borrow_mut().push(url.to_string());
                 Plans::read(include_str!("../../core/tests/t3/plans.json"))
             };
-            ask_in(&m, &cfg(), World { watched, run: || Report::read(&json).map_or(Answer::Bad, Answer::Good), fetch, tell: || {} });
+            ask_in(&m, &cfg(), World { watched, run: || Report::read(&json).map_or(Answer::Bad(String::new()), Answer::Good), fetch, tell: || {} });
             let m = m.into_inner().unwrap();
             assert!(looks[2] || m.plans_at.is_none(), "it is asked the next time");
             (urls.into_inner(), m.plans.promotions.len())
@@ -348,6 +476,7 @@ mod tests {
         println!("{} accounts, {} hubs, {} notices", r.accounts.len(), r.hubs.len(), r.notices.len());
         for url in &r.hubs {
             println!("plans: {:?}", web::get(url).map(|t| Plans::read(&t).map(|p| p.promotions.len())).map_err(|e| e.code()));
+            println!("resets: {:?}", web::get(&Plans::resets_of(url)).map(|t| Plans::read_resets(&t).is_some()).map_err(|e| e.code()));
         }
         assert!(!r.accounts.is_empty());
     }

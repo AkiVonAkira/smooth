@@ -326,6 +326,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let line = |(which, label): (Detail, &str)| i(if now == which { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.ai.detail = which)));
             super::settings::details().map(line).into()
         }
+        Menu::LimitsCard(driver) => super::limits_pooled::moves(st, driver).into_iter().map(|(up, act)| if up { i(g::UP, tr("Move up"), act) } else { i(g::DOWN, tr("Move down"), act) }).collect(),
         Menu::Power => {
             let mut v = vec![i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)), i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep))];
             if st.can_hibernate {

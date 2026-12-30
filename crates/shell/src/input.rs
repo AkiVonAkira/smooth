@@ -9,7 +9,7 @@ use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke, Pull};
 use crate::ui::{g, Role};
 use crate::uia::Ask;
-use crate::views::topic;
+use crate::views::{limits_pooled, topic};
 use crate::win::{self, Button, Ev, Touch};
 use smooth_compose::reading::starts_rtl;
 use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
@@ -59,6 +59,8 @@ pub enum Grab {
     },
     /// A tray icon on the pointer. `State::tray_drag` knows more.
     Tray,
+    /// A card of the limits on the pointer, in that panel. `State::limits_drag` knows more.
+    Card(Slot),
     /// Pressed on an island where it has no button.
     Rim(Island, f32, f32),
     /// An island being moved, and how far from its middle it is held.
@@ -248,6 +250,11 @@ impl App {
                         self.dirty |= topic::TRAY;
                         self.drag_tray();
                     }
+                    (slot, None) if far > APP_DRAG && self.screens[n].spot(*slot, *place).is_some_and(|(s, _)| limits_pooled::head_of(s).is_some()) => {
+                        let (slot, place, py) = (*slot, *place, *py);
+                        self.take_card(n, slot, place, py);
+                        self.drag_card(n, slot, y);
+                    }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && self.can_drag(n, *i) => {
                         let (i, place, from) = (*i, *place, along((*px, *py)));
                         self.squeeze(n, Slot::Bar(i), false);
@@ -292,11 +299,56 @@ impl App {
             Grab::Island(i, grip) => self.drag_island(n, *i, at - grip),
             Grab::Window | Grab::Beside => {}
             Grab::Tray => self.drag_tray(),
+            Grab::Card(slot) => self.drag_card(n, *slot, y),
             Grab::Sheet(from, was) => {
                 let by = (was.0 + x - from.0, was.1 + y - from.1);
                 self.st.settings_at = self.screens[n].move_settings(&self.st, self.motion, by);
             }
         }
+    }
+
+    /// How far down the list of the limits a point of the screen is.
+    fn in_cards(&self, n: usize, slot: Slot, y: f32) -> Option<f32> {
+        let (s, r) = self.screens[n].spot(slot, Place::Body(0))?;
+        Some(y - r.y + s.r.y)
+    }
+    fn take_card(&mut self, n: usize, slot: Slot, place: Place, y: f32) {
+        let Some(driver) = self.screens[n].spot(slot, place).and_then(|(s, _)| limits_pooled::head_of(s).cloned()) else { return };
+        let Some(y) = self.in_cards(n, slot, y) else { return };
+        self.hide_tip();
+        self.squeeze(n, slot, false);
+        self.feel(n, slot, place, None);
+        self.show_focus(None);
+        self.grab = Grab::Card(slot);
+        limits_pooled::take(&mut self.st, &driver, y);
+    }
+    fn drag_card(&mut self, n: usize, slot: Slot, y: f32) {
+        if let Some(y) = self.in_cards(n, slot, y) {
+            limits_pooled::drag(&mut self.st, y);
+            self.dirty |= topic::LIMITS;
+        }
+    }
+    fn drop_card(&mut self, keep: bool) {
+        let order = limits_pooled::drop(&mut self.st).filter(|_| !keep);
+        self.dirty |= topic::LIMITS;
+        if let Some(order) = order {
+            self.set(|c| c.ai.order = order);
+        }
+    }
+    /// Ctrl and an arrow move the card whose head has the focus.
+    fn move_card(&mut self, k: VIRTUAL_KEY) -> bool {
+        let Some((w, slot, p)) = self.focus.filter(|_| matches!(k, VK_UP | VK_DOWN)) else { return false };
+        let Some(driver) = self.index(w).and_then(|n| limits_pooled::head_of(self.screens[n].spot(slot, p)?.0).cloned()) else { return false };
+        if let Some(order) = limits_pooled::moved(&self.st, &driver, k == VK_UP) {
+            self.set(|c| c.ai.order = order);
+            self.dirty |= topic::LIMITS;
+            // The heads are the first places of the list.
+            if let Place::Body(i) = p {
+                let to = if k == VK_UP { i.saturating_sub(1) } else { i + 1 };
+                self.focus = Some((w, slot, Place::Body(to)));
+            }
+        }
+        true
     }
 
     /// The tray icon on the pointer follows it, and the others make room where it would go.
@@ -635,7 +687,7 @@ impl App {
     fn press(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         self.dropping = false;
-        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. }) {
+        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Card(_) | Grab::Start { .. }) {
             // Any other button means "never mind".
             win::capture(None);
             return self.let_go();
@@ -789,7 +841,7 @@ impl App {
     fn release(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         // A fast drag can arrive as a press and a release without an intervening move.
-        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
+        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Card(_) | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
             self.moved(h, sx, sy);
         }
         let (x, y) = self.screens[n].desktop_point(sx, sy);
@@ -865,6 +917,7 @@ impl App {
             }
             Grab::Window => self.drop_window(),
             Grab::Tray => self.drop_tray(false),
+            Grab::Card(_) => self.drop_card(false),
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -906,6 +959,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Tray => self.drop_tray(true),
+            Grab::Card(_) => self.drop_card(true),
             Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
         }
     }
@@ -1503,7 +1557,7 @@ impl App {
     fn key_down(&mut self, k: u16) {
         let k = VIRTUAL_KEY(k);
         self.key_used = false;
-        if matches!(self.grab, Grab::Start { .. }) {
+        if matches!(self.grab, Grab::Start { .. } | Grab::Card(_)) {
             self.key_used = true;
             if k == VK_ESCAPE {
                 win::capture(None);
@@ -1522,7 +1576,7 @@ impl App {
         let letters = self.shown.menu.as_ref().is_some_and(|m| m.what == What::Menu(Menu::Letters));
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
-            VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if ctrl && !menu && self.move_tile(k) => return,
+            VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if ctrl && !menu && (self.move_tile(k) || self.move_card(k)) => return,
             VK_ESCAPE if menu => return self.leave_menu(),
             VK_ESCAPE if self.st.start_folder.is_some() => {
                 if self.st.field == Some(Field::FolderName) {

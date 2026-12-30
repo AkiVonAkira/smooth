@@ -9,6 +9,9 @@ const LATER_POOLS: &str = include_str!("../../../tests/t3/usage-limits-later.exp
 const MIXED: &str = include_str!("../../../tests/t3/usage-limits-mixed.json");
 const MIXED_POOLS: &str = include_str!("../../../tests/t3/usage-limits-mixed.expected.json");
 const PLANS: &str = include_str!("../../../tests/t3/plans.json");
+const RESETS: &str = include_str!("../../../tests/t3/resets.json");
+/// The accounts of `usage-limits.json` again, as a page of one's own calls them, and a printer.
+const COPY: &str = include_str!("../../../tests/t3/own.json");
 const SETTINGS: &str = include_str!("../../../tests/t3/settings.json");
 
 fn at(json: &str) -> i64 {
@@ -75,7 +78,7 @@ fn plans_of_all_sizes_and_missing_clocks_count_as_in_t3s_own_functions() {
 #[test]
 fn reads_the_answer_of_t3() {
     let r = Report::read(SEEN).unwrap();
-    let who: Vec<_> = r.accounts.iter().map(|a| (a.driver.as_str(), initials(a).unwrap(), a.caps.len(), a.spare, plan_name(a))).collect();
+    let who: Vec<_> = r.accounts.iter().map(|a| (a.driver.as_str(), initials(a).unwrap(), a.caps.len(), a.spare.unwrap_or(0), plan_name(a))).collect();
     assert_eq!(
         who,
         [
@@ -202,6 +205,7 @@ fn sources_of_ones_own_are_pools_too() {
     assert_eq!(all.iter().map(|p| (label(&p.driver), p.accounts.len(), p.windows.len())).collect::<Vec<_>>(), [("Claude", 1, 3), ("Codex", 1, 2), ("Printer", 2, 1), ("Purse", 1, 0)]);
     let pages = &all[2].windows[0];
     assert_eq!((&pages.label[..], pages.remaining, pages.pace), ("Pages", 43, None), "a quarter and nine tenths used");
+    assert_eq!((all[1].accounts[0].plan.as_deref(), all[1].accounts[0].capacity), (Some("Plus"), Some(1.0)), "it is called like its plan");
     assert_eq!(all[2].accounts.iter().filter_map(initials).collect::<Vec<_>>(), ["L", "O"]);
     assert_eq!(all[0].windows.iter().map(|w| &w.id[..]).collect::<Vec<_>>(), ["five_hour", "seven_day", "seven_day_fable"]);
     assert!(all[3].accounts[0].balance.is_some());
@@ -216,7 +220,12 @@ fn what_is_written_by_hand_joins_the_pools_of_t3_without_counting_twice() {
     own.push(local);
     let (plans, b) = board(own, Some(&r), &told(), now);
     let all = b.pools(|_| false, now);
-    assert_eq!(all.iter().map(|p| (label(&p.driver), p.accounts.len())).collect::<Vec<_>>(), [("Claude", 2), ("Codex", 2), ("Antigravity", 2), ("Printer", 2), ("Purse", 1)]);
+    assert_eq!(
+        all.iter().map(|p| (label(&p.driver), p.accounts.len())).collect::<Vec<_>>(),
+        [("Claude", 1), ("Codex", 2), ("Antigravity", 2), ("Printer", 2), ("Purse", 1)],
+        "nobody can say which one the spare Claude is"
+    );
+    assert!(!plans.iter().any(|p| p.name == "Claude spare"));
     // The one T3 Code knows as well keeps its name and its place on the bar, and there is no second one.
     let codex: Vec<_> = plans.iter().filter(|p| p.maker == "Codex").map(|p| (&p.id[..2], &p.name[..])).collect();
     assert_eq!(codex, [("f#", "Codex Plus"), ("t3", "Codex Pro 100")]);
@@ -272,7 +281,100 @@ fn a_newer_source_of_ones_own_counts_as_well() {
         assert_eq!(account.caps.iter().map(|c| c.used as f32).collect::<Vec<_>>(), bar.windows.iter().map(|w| w.used).collect::<Vec<_>>());
         bar.windows.iter().map(|w| w.used).collect::<Vec<_>>()
     };
-    assert_eq!((used(now + 60), used(now - DAY)), (vec![99.0, 60.0], vec![100.0, 61.0]));
+    assert_eq!((used(now + 3600), used(now + 60), used(now - DAY)), (vec![99.0, 60.0], vec![100.0, 61.0], vec![100.0, 61.0]), "T3 Code comes first as long as it looks");
+}
+#[test]
+fn a_copy_of_what_t3_knows_changes_nothing() {
+    let now = at(SEEN);
+    let r = Report::read(SEEN).unwrap();
+    let copy = || super::super::own(COPY, "f", now);
+    let (_, alone) = board(vec![], Some(&r), &told(), now);
+    let (plans, both) = board(copy(), Some(&r), &told(), now);
+    let (alone, mut both) = (alone.pools(|_| false, now), both.pools(|_| false, now));
+    assert_eq!(both.pop().map(|p| p.driver).as_deref(), Some("Printer"));
+    assert_eq!(both.iter().map(|p| (&p.driver, &p.windows)).collect::<Vec<_>>(), alone.iter().map(|p| (&p.driver, &p.windows)).collect::<Vec<_>>());
+    // On the bar and in the settings as well there is one of each.
+    let named: Vec<_> = plans.iter().map(|p| (p.maker.as_str(), p.id.starts_with("f#"))).collect();
+    assert_eq!(named, [("Claude Max 5x", true), ("Codex Plus", true), ("Codex Pro 100", true), ("Printer", true), ("Antigravity", false), ("Antigravity", false)]);
+}
+#[test]
+fn accounts_of_ones_own_belong_to_the_service_in_their_name() {
+    let now = at(SEEN);
+    let (_, b) = board(super::super::own(COPY, "f", now), None, &Plans::default(), now);
+    let pools = b.pools(|_| false, now);
+    let all: Vec<_> = pools.iter().map(|p| (label(&p.driver), p.accounts.iter().filter_map(plan_name).collect::<Vec<_>>())).collect();
+    assert_eq!(all, [("Claude", vec!["Max 5x"]), ("Codex", vec!["Plus", "Pro 100"]), ("Antigravity", vec!["other AI Pro 1", "AI Pro 1"]), ("Printer", vec![])]);
+    assert_eq!(pools[1].windows.iter().map(|w| (&w.label[..], w.members.len())).collect::<Vec<_>>(), [("Session", 2), ("Weekly", 2)], "5h and Week are the same limits");
+    let of = |name| service(name);
+    assert_eq!(
+        [of("Claude Code"), of("chatgpt Plus"), of("Gemini"), of("Geminids"), of("Piano"), of("")],
+        [Some(("claudeAgent", "")), Some(("codex", "Plus")), Some(("antigravity", "")), None, None, None]
+    );
+}
+#[test]
+fn resets_only_the_hub_knows_of_are_shown() {
+    let now = at(SEEN);
+    let mut plans = told();
+    plans.add(Plans::read_resets(RESETS).unwrap());
+    let spares = |json: &str, plans: &Plans| {
+        Report::read(json)
+            .unwrap()
+            .accounts
+            .into_iter()
+            .map(|mut a| {
+                plans.tell(&mut a);
+                a.spare
+            })
+            .collect::<Vec<_>>()
+    };
+    // T3 Code says itself that Codex has none.
+    let live = SEEN.replacen("\"resetCredits\"", "\"was\"", 1);
+    let live = live.replacen("\"driver\": \"codex\",", "\"driver\": \"codex\", \"x\": 0,", 1);
+    assert_eq!(spares(&live, &told())[0], None);
+    assert_eq!(spares(&live, &plans)[0], Some(1));
+    let (bar, _) = board(vec![], Some(&Report::read(&live).unwrap()), &plans, now);
+    assert_eq!(bar[0].spare, 1);
+    assert_eq!(Plans::resets_of("https://hub.example/fork/t3-plans"), "https://hub.example/fork/t3-resets");
+    for bad in ["", "[]", r#"{"version":2,"accounts":[]}"#, r#"{"version":1}"#] {
+        assert_eq!(Plans::read_resets(bad), None, "{bad}");
+    }
+    let own = Account { spare: Some(0), email: Some("ada@one.example".into()), ..Account::new("x", "claudeAgent") };
+    let mut a = own.clone();
+    plans.tell(&mut a);
+    assert_eq!(a.spare, Some(0), "what T3 Code says itself stands");
+}
+#[test]
+fn the_last_answer_is_kept_without_addresses() {
+    let now = at(SEEN);
+    let r = Report::read(SEEN).unwrap();
+    let mut plans = told();
+    plans.add(Plans::read_resets(RESETS).unwrap());
+    let text = Kept::new(now, &r, &plans).text();
+    assert!(!text.contains('@') && !text.contains("example"), "{text}");
+    let kept = Kept::read(&text).unwrap();
+    assert_eq!(kept.at, now);
+    let (old, known) = kept.open();
+    let show = |r: &Report, plans: &Plans| {
+        let (bar, b) = board(vec![], Some(r), plans, now);
+        let pools = b.pools(|_| false, now);
+        let faces: Vec<_> = pools.iter().flat_map(|p| &p.accounts).map(|a| (initials(a), tint(a), plan_name(a).map(String::from), a.spare)).collect();
+        (bar, pools.into_iter().map(|p| (p.driver, p.windows)).collect::<Vec<_>>(), faces, b.promotions)
+    };
+    assert_eq!(show(&old, &known), show(&r, &plans), "after a start it looks as before");
+    // The next answer comes before the hub has said again what it knows.
+    assert_eq!(show(&r, &known), show(&r, &plans));
+    assert!(Kept::read("").is_none() && Kept::read("{}").is_none());
+}
+#[test]
+fn the_order_of_the_services_outlives_a_start() {
+    let now = at(SEEN);
+    let mut cfg = crate::config::Config::default();
+    assert!(cfg.ai.order.is_empty());
+    cfg.ai.order = ["antigravity", "gone", "claudeAgent"].map(String::from).into();
+    let cfg: crate::config::Config = toml::from_str(&toml::to_string(&cfg).unwrap()).unwrap();
+    let mut pools = board(super::super::own(COPY, "f", now), Some(&Report::read(SEEN).unwrap()), &told(), now).1.pools(|_| false, now);
+    in_order(&mut pools, &cfg.ai.order);
+    assert_eq!(pools.iter().map(|p| &p.driver[..]).collect::<Vec<_>>(), ["antigravity", "claudeAgent", "codex", "Printer"]);
 }
 #[test]
 fn addresses_are_never_shown() {

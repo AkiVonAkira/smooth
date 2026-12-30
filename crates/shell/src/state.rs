@@ -122,6 +122,8 @@ pub enum Menu {
     Reset(Page),
     /// How much of the limits is on the bar.
     Limits,
+    /// The card of a service in the panel of the limits.
+    LimitsCard(String),
     Stash(u64),
     /// Whoever sent a notification, or only flashed.
     Sender(String, bool),
@@ -776,6 +778,7 @@ pub struct State {
     pub tray: Vec<os::tray::Icon>,
     pub tray_drag: Option<TrayDrag>,
     pub app_drag: Option<AppDrag>,
+    pub limits_drag: Option<crate::views::limits_pooled::Held>,
 
     pub weather: Option<Weather>,
     /// The day whose hours the weather shows.
@@ -986,6 +989,7 @@ impl State {
             tray: vec![],
             tray_drag: None,
             app_drag: None,
+            limits_drag: None,
             weather: None,
             forecast: 0,
             towns: vec![],

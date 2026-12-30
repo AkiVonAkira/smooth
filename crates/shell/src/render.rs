@@ -57,7 +57,10 @@ pub fn run(args: &[String]) -> Result<()> {
         if has("many") {
             many(&mut st);
         }
-        crate::t3limits::demo(&mut st, has("t3"), has("many"));
+        crate::t3limits::demo(&mut st, has("t3"), has("many"), has("own"));
+        if let Some((driver, by)) = val("held").and_then(|v| v.split_once(',')) {
+            views::limits_pooled::hold(&mut st, driver, by.parse().unwrap_or(0.0));
+        }
         for change in args.iter().filter_map(|a| a.strip_prefix("set=")) {
             match st.cfg.with(change) {
                 Some(c) => st.cfg = c,

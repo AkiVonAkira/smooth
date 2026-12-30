@@ -491,7 +491,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.downloads",
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.clips_chord", "general.clips_at_caret", "general.search_key", "switcher.same_app"],
-        Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.style", "ai.grouped", "ai.warn"],
+        Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.style", "ai.order", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
@@ -1231,7 +1231,13 @@ fn ai(l: &mut List) {
     l.section(tr("Where the numbers come from"));
     match st.found.t3 {
         Some(n) => {
-            let sub = if cfg.ai.t3 { format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits")) } else { tr("Nothing is read").into() };
+            let sub = if let Some(why) = st.found.t3_trouble.as_ref().filter(|_| cfg.ai.t3) {
+                format!("T3 Code did not answer: {why}")
+            } else if cfg.ai.t3 {
+                format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits"))
+            } else {
+                tr("Nothing is read").into()
+            };
             l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
         }
         None => {
