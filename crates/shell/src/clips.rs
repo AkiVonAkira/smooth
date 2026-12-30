@@ -108,23 +108,26 @@ impl Pictures {
 }
 
 fn import_pictures(source: &str, stash: &mut Stash) -> Result<Pictures, Box<dyn std::error::Error>> {
-    use rusqlite::{Connection, OpenFlags};
+    use smooth_platform::sqlite::Db;
+    use std::ffi::CString;
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
-    let db = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut clips = db.prepare(
+    let db = Db::open_immutable(std::path::Path::new(source)).ok_or("Cannot open Ditto database")?;
+    let columns = db.rows(c"PRAGMA table_info(Main)", 0).ok_or("Cannot read Ditto columns")?;
+    let order =
+        ["stickyClipOrder", "clipOrder", "lID"].into_iter().filter(|name| columns.iter().any(|c| c[1].eq_ignore_ascii_case(name))).map(|name| format!("m.{name} DESC")).collect::<Vec<_>>().join(", ");
+    let clips = CString::new(format!(
         "SELECT m.lDate, max(CASE WHEN d.strClipBoardFormat = 'PNG' THEN d.rowid END),
                          max(CASE WHEN d.strClipBoardFormat = 'CF_DIB' THEN d.rowid END)
          FROM Main m JOIN Data d ON d.lParentID = m.lID
          WHERE m.bIsGroup = 0 AND d.strClipBoardFormat IN ('PNG', 'CF_DIB')
-         GROUP BY m.lID ORDER BY m.lDate DESC, m.lID DESC",
-    )?;
-    let mut data = db.prepare("SELECT ooData FROM Data WHERE rowid = ? AND typeof(ooData) = 'blob' AND length(ooData) BETWEEN 1 AND 400000000")?;
-    let mut rows = clips.query([])?;
+         GROUP BY m.lID ORDER BY {order}",
+    ))?;
+    let data = c"SELECT ooData FROM Data WHERE rowid = ? AND typeof(ooData) = 'blob' AND length(ooData) BETWEEN 1 AND 400000000";
     let mut counts = Pictures::default();
-    'clips: while let Some(row) = rows.next()? {
+    'clips: for row in db.rows(&clips, 0).ok_or("Cannot read Ditto pictures")? {
         counts.read += 1;
-        let Ok(at) = row.get::<_, i64>(0) else {
+        let Ok(at) = row[0].parse() else {
             counts.invalid += 1;
             continue;
         };
@@ -132,12 +135,11 @@ fn import_pictures(source: &str, stash: &mut Stash) -> Result<Pictures, Box<dyn 
             counts.skip(reason);
             continue;
         }
-        for column in [1, 2] {
-            let Some(id) = row.get::<_, Option<i64>>(column)? else { continue };
-            let mut blobs = data.query([id])?;
-            let Some(blob) = blobs.next()? else { continue };
-            let bytes = blob.get_ref(0)?.as_blob()?;
-            let (pixels, png) = if column == 1 {
+        for (is_png, id) in [(true, &row[1]), (false, &row[2])] {
+            let Ok(id) = id.parse() else { continue };
+            let Some(blob) = db.blob(data, id) else { continue };
+            let bytes = blob.as_slice();
+            let (pixels, png) = if is_png {
                 if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
                     continue;
                 }

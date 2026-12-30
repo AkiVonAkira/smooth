@@ -11,11 +11,13 @@ extern "system" {
     fn sqlite3_bind_int64(st: *mut c_void, i: c_int, v: i64) -> c_int;
     fn sqlite3_step(st: *mut c_void) -> c_int;
     fn sqlite3_column_count(st: *mut c_void) -> c_int;
-    fn sqlite3_column_blob(st: *mut c_void, i: c_int) -> *const c_void;
+    fn sqlite3_column_blob(st: *mut c_void, i: c_int) -> *const u8;
+    fn sqlite3_column_text(st: *mut c_void, i: c_int) -> *const u8;
     fn sqlite3_column_bytes(st: *mut c_void, i: c_int) -> c_int;
     fn sqlite3_finalize(st: *mut c_void) -> c_int;
 }
 const READONLY: c_int = 1;
+const URI: c_int = 64;
 const ROW: c_int = 100;
 const DONE: c_int = 101;
 
@@ -24,15 +26,32 @@ pub struct Db(*mut c_void);
 
 impl Db {
     pub fn open(path: &Path) -> Option<Db> {
-        let path = CString::new(path.to_string_lossy().as_bytes()).ok()?;
+        Self::open_with(&path.to_string_lossy(), READONLY)
+    }
+
+    pub fn open_immutable(path: &Path) -> Option<Db> {
+        let path = path.to_str()?.replace('\\', "/").replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+        Self::open_with(&format!("file:{path}?immutable=1"), READONLY | URI)
+    }
+
+    fn open_with(path: &str, flags: c_int) -> Option<Db> {
+        let path = CString::new(path).ok()?;
         // It has to be closed even when opening it failed.
         let mut db = Db(null_mut());
-        let ok = unsafe { sqlite3_open_v2(path.as_ptr(), &mut db.0, READONLY, null()) } == 0;
+        let ok = unsafe { sqlite3_open_v2(path.as_ptr(), &mut db.0, flags, null()) } == 0;
         ok.then_some(db)
     }
     /// Every value as text, nothing as an empty one. `arg` stands for `?1`. `None` when the
     /// question makes no sense there, for example after an update of that program.
     pub fn rows(&self, sql: &CStr, arg: i64) -> Option<Vec<Vec<String>>> {
+        self.query(sql, arg, sqlite3_column_text, |b| String::from_utf8_lossy(b).into_owned())
+    }
+
+    pub fn blob(&self, sql: &CStr, arg: i64) -> Option<Vec<u8>> {
+        self.query(sql, arg, sqlite3_column_blob, <[u8]>::to_vec)?.pop()?.pop()
+    }
+
+    fn query<T>(&self, sql: &CStr, arg: i64, column: unsafe extern "system" fn(*mut c_void, c_int) -> *const u8, read: impl Fn(&[u8]) -> T) -> Option<Vec<Vec<T>>> {
         let mut st = null_mut();
         let mut out = vec![];
         unsafe {
@@ -43,7 +62,15 @@ impl Db {
             sqlite3_bind_int64(st, 1, arg);
             let end = loop {
                 match sqlite3_step(st) {
-                    ROW => out.push((0..sqlite3_column_count(st)).map(|i| text(st, i)).collect()),
+                    ROW => out.push(
+                        (0..sqlite3_column_count(st))
+                            .map(|i| {
+                                let p = column(st, i);
+                                let n = sqlite3_column_bytes(st, i);
+                                read(if p.is_null() || n <= 0 { &[] } else { std::slice::from_raw_parts(p, n as usize) })
+                            })
+                            .collect(),
+                    ),
                     end => break end,
                 }
             };
@@ -58,20 +85,13 @@ impl Drop for Db {
     }
 }
 
-unsafe fn text(st: *mut c_void, i: c_int) -> String {
-    let (p, n) = (sqlite3_column_blob(st, i) as *const u8, sqlite3_column_bytes(st, i));
-    if p.is_null() || n <= 0 {
-        return String::new();
-    }
-    String::from_utf8_lossy(std::slice::from_raw_parts(p, n as usize)).into_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn values_come_as_text() {
         let db = Db::open(Path::new(":memory:")).unwrap();
+        assert_eq!(db.blob(c"SELECT x'00ff80'", 0).unwrap(), [0, 255, 128]);
         assert_eq!(db.rows(c"SELECT 'zażółć', ?1 + 1, NULL UNION ALL SELECT x'41', 2.5, ''", 41).unwrap(), [["zażółć", "42", ""], ["A", "2.5", ""]]);
         assert!(db.rows(c"SELECT x FROM nothing", 0).is_none());
         assert!(Db::open(Path::new(r"C:\no\such.db")).is_none());

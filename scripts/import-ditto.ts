@@ -1,4 +1,5 @@
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -27,7 +28,7 @@ function clip(at: number | null, data: Uint8Array | null): [number, string] | nu
   }
 }
 
-const db = new Database(source, { readonly: true });
+const db = new Database(pathToFileURL(source).href + "?immutable=1", constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
 const clips: string[] = [];
 let bytes = 2;
 try {

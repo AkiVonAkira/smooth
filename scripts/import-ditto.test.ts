@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const exe = resolve(process.env.SMOOTH_EXE ?? "target/x86_64-pc-windows-gnu/debug/smooth.exe");
@@ -24,6 +24,78 @@ test("import_filters_and_caps", () => {
   expect(items()[0].at).toBe(100);
 });
 
+function dib(color: number) {
+  const b = Buffer.alloc(48);
+  b[0] = 40;
+  b[4] = 2;
+  b[8] = 1;
+  b[12] = 1;
+  b[14] = 32;
+  b[40] = color;
+  return b;
+}
+
+function runImport(source: string, destination = home) {
+  const result = Bun.spawnSync([process.execPath, "scripts/import-ditto.ts", source, exe], { env: { ...env(), SMOOTH_HOME: destination } });
+  expect(result.exitCode).toBe(0);
+  return result.stdout.toString();
+}
+
+for (const readOnly of [false, true]) {
+  test(readOnly ? "wal_import_from_read_only_folder" : "wal_import_leaves_no_sidecars", () => {
+    const dir = mkdtempSync(join(home, "backup-"));
+    const source = join(dir, "Ditto #100%.db");
+    const db = new Database(source, { create: true });
+    db.exec(`PRAGMA encoding='UTF-16le';
+      PRAGMA journal_mode=WAL;
+      CREATE TABLE Main (lID INTEGER, lDate INTEGER, bIsGroup INTEGER, stickyClipOrder REAL, clipOrder REAL);
+      CREATE TABLE Data (lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);
+      INSERT INTO Main VALUES (1, 100, 0, 0, 9), (2, 200, 0, 1, 1), (3, 300, 0, 0, 2);`);
+    for (const id of [1, 2, 3]) {
+      db.run("INSERT INTO Data VALUES (?, 'CF_DIB', ?)", [id, dib(id)]);
+      db.run("INSERT INTO Data VALUES (?, 'CF_UNICODETEXT', ?)", [id, Buffer.from(`example ${id}`, "utf16le")]);
+    }
+    db.close();
+    const files = () => expect(readdirSync(dir)).toEqual(["Ditto #100%.db"]);
+    files();
+    const acl = (...args: string[]) => expect(Bun.spawnSync(["icacls", dir, ...args]).exitCode).toBe(0);
+    try {
+      if (readOnly) {
+        acl("/deny", "*S-1-1-0:(WD,AD)");
+        expect(() => writeFileSync(join(dir, "probe"), "")).toThrow();
+      }
+      expect(runImport(source)).toContain("converted from DIB 3");
+      expect(items().map((i: { at: number }) => i.at)).toEqual([200, 100, 300, 200, 100, 300]);
+      files();
+    } finally {
+      if (readOnly) acl("/remove:d", "*S-1-1-0");
+    }
+  });
+}
+
+test("import_preserves_png_bytes", () => {
+  const source = join(home, "fixture.db");
+  const db = new Database(source, { create: true });
+  db.exec(`CREATE TABLE Main (lID INTEGER, lDate INTEGER, bIsGroup INTEGER);
+    CREATE TABLE Data (lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);
+    INSERT INTO Main VALUES (1, 10, 0);`);
+  db.run("INSERT INTO Data VALUES (1, 'CF_DIB', ?)", [dib(1)]);
+  expect(runImport(source)).toContain("converted from DIB 1");
+  const original = readFileSync(items()[0].kind.Image);
+  const note = Buffer.from("tEXtTitle\0fixture");
+  const chunk = Buffer.alloc(note.length + 8);
+  chunk.writeUInt32BE(note.length - 4);
+  note.copy(chunk, 4);
+  chunk.writeUInt32BE(Bun.hash.crc32(note), chunk.length - 4);
+  const png = Buffer.concat([original.subarray(0, 33), chunk, original.subarray(33)]);
+  db.run("INSERT INTO Data VALUES (1, 'PNG', ?)", [png]);
+  db.close();
+  const fresh = mkdtempSync(join(home, "fresh-"));
+  expect(runImport(source, fresh)).toContain("converted from DIB 0");
+  const imported = JSON.parse(readFileSync(join(fresh, "stash.json"), "utf8")).items;
+  expect(readFileSync(imported[0].kind.Image)).toEqual(png);
+});
+
 test("pictures_prefer_png_fall_back_skip_corruption_and_repeat", () => {
   const source = join(home, "fixture.db");
   const db = new Database(source, { create: true });
@@ -31,21 +103,7 @@ test("pictures_prefer_png_fall_back_skip_corruption_and_repeat", () => {
   db.run("CREATE TABLE Data (lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB)");
   const add = (id: number, format: string, data: Buffer) =>
     db.run("INSERT INTO Data VALUES (?, ?, ?)", [id, format, data]);
-  const dib = (color: number) => {
-    const b = Buffer.alloc(48);
-    b[0] = 40;
-    b[4] = 2;
-    b[8] = 1;
-    b[12] = 1;
-    b[14] = 32;
-    b[40] = color;
-    return b;
-  };
-  const run = () => {
-    const result = Bun.spawnSync([process.execPath, "scripts/import-ditto.ts", source, exe], { env: env() });
-    expect(result.exitCode).toBe(0);
-    return result.stdout.toString();
-  };
+  const run = () => runImport(source);
   db.run("INSERT INTO Main VALUES (1, 10, 0)");
   add(1, "CF_DIB", dib(1));
   expect(run()).toContain("converted from DIB 1");
@@ -58,14 +116,20 @@ test("pictures_prefer_png_fall_back_skip_corruption_and_repeat", () => {
   add(6, "PNG", png);
   add(5, "PNG", png.subarray(0, 10));
   db.close();
-  expect(run()).toContain("Pictures read 7, converted from DIB 3, skipped: 2 already there, 1 over the count, 0 over the size, 1 invalid, written 3");
+  expect(run()).toContain("Pictures read 7, converted from DIB 3, skipped: 1 already there, 2 over the count, 0 over the size, 1 invalid, written 3");
   expect(items().map((i: { at: number }) => i.at)).toEqual([10, 5, 4, 3]);
   expect(run()).toContain("skipped: 0 already there, 7 over the count, 0 over the size, 0 invalid, written 0");
   const stash = JSON.parse(readFileSync(join(home, "stash.json"), "utf8"));
   stash.items = stash.items.slice(0, 1);
+  stash.items[0].picture.bytes = 399_999_999;
+  writeFileSync(join(home, "stash.json"), JSON.stringify(stash));
+  const files = () => readdirSync(join(home, "stash"), { recursive: true }).sort();
+  const before = files();
+  expect(run()).toContain("skipped: 2 already there, 0 over the count, 4 over the size, 1 invalid, written 0");
+  expect(files()).toEqual(before);
   stash.items[0].picture.bytes = 400_000_000;
   writeFileSync(join(home, "stash.json"), JSON.stringify(stash));
-  expect(run()).toContain("skipped: 2 already there, 0 over the count, 4 over the size, 1 invalid, written 0");
+  expect(run()).toContain("skipped: 0 already there, 0 over the count, 7 over the size, 0 invalid, written 0");
 });
 
 test("import_refuses_busy_folder", async () => {
