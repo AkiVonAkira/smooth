@@ -3,9 +3,21 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
-## 0.7.102
+## 0.7.103
 
 ### New
 
 - Smooth finds new versions of this fork by itself and offers them in the pill. One click fetches, checks and starts them, and the
   version before comes back when the new one does not start.
+- Each screen can have its own battery numbers and recent apps, and its own pins.
+- Start finds T3 Code threads, Zed projects, Obsidian notes and Steam games. It converts units and currencies, switches to open
+  windows, runs system commands after asking, types emoji and searches the clipboard.
+- The clipboard opens with a shortcut of your own, near the text cursor, and Ctrl+1 to 9 paste the first nine. Ditto's text and
+  pictures can be brought in.
+- AI limits cards can be dragged into another order, and keep the last answer of T3 Code across a restart.
+
+### Changed
+
+- What lights up under the pointer follows the corners of what it is in, at any value of "Round corners".
+- The keyboard language shows in the pill as one of the "Small changes", also when the bar does not show it.
+- A Bluetooth keyboard, mouse, headset or gamepad gets its own sign on its battery ring.
