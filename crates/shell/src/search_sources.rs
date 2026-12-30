@@ -26,6 +26,7 @@ mod tests;
 struct Item {
     title: String,
     key: String,
+    project_key: Option<String>,
     target: Target,
 }
 enum Target {
@@ -36,7 +37,11 @@ enum Target {
 
 impl Item {
     fn new(title: String, target: Target) -> Self {
-        Self { key: plain(&title), title, target }
+        let project_key = match &target {
+            Target::Thread { project, .. } => Some(plain(project)),
+            _ => None,
+        };
+        Self { key: plain(&title), title, target, project_key }
     }
     fn hit(&self, st: &State, score: i32) -> Hit {
         let (kind, sub, icon, act, more) = match &self.target {
@@ -70,6 +75,35 @@ impl Item {
             }
         };
         Hit { title: self.title.clone(), sub, icon: IconRef::Glyph(icon), kind, act, more, score }
+    }
+}
+
+#[derive(Default, PartialEq)]
+pub struct Games {
+    entries: Vec<(String, App)>,
+    aliases: HashSet<String>,
+}
+
+impl Games {
+    pub fn new(apps: &[App], games: Vec<App>) -> Self {
+        let path = |s: &str| PathBuf::from(s.to_lowercase());
+        let folders: HashSet<_> = games.iter().filter(|g| !g.place.is_empty()).map(|g| path(&g.place)).collect();
+        let entries: Vec<_> = games.into_iter().map(|g| (plain(&g.name), g)).collect();
+        let names: HashSet<_> = entries.iter().map(|(key, _)| key.as_str()).collect();
+        let aliases = apps
+            .iter()
+            .filter(|a| {
+                let target = path(&a.target);
+                a.target.starts_with("steam://rungameid/")
+                    || target.ancestors().any(|p| folders.contains(p))
+                    || (a.target.is_empty() || target.ends_with("steam.exe")) && names.contains(plain(&a.name).as_str())
+            })
+            .map(|a| a.id.clone())
+            .collect();
+        Self { entries, aliases }
+    }
+    pub fn includes(&self, app: &App) -> bool {
+        app.id.starts_with("steam://rungameid/") || self.aliases.contains(&app.id)
     }
 }
 
@@ -138,13 +172,13 @@ pub fn refresh(link: &Link, cfg: &SearchCfg, old: &mut Index) {
 
 fn score(q: &str, key: &str) -> Option<i32> {
     if key == q {
-        Some(989)
+        Some(490)
     } else if key.starts_with(q) {
-        Some(980)
+        Some(480)
     } else if key.contains(q) {
-        Some(970)
+        Some(470)
     } else if q.split_whitespace().all(|w| key.contains(w)) {
-        Some(960)
+        Some(460)
     } else {
         None
     }
@@ -161,10 +195,7 @@ pub fn append(st: &State, q: &str, out: &mut Vec<Hit>) {
         let mut matches: Vec<_> = items
             .iter()
             .filter_map(|item| {
-                let s = score(&q, &item.key).or_else(|| match &item.target {
-                    Target::Thread { project, .. } => score(&q, &plain(project)).map(|s| 951 + (s - 960) / 4),
-                    _ => None,
-                })?;
+                let s = score(&q, &item.key).or_else(|| score(&q, item.project_key.as_deref()?).map(|s| s - 50))?;
                 Some((s, item))
             })
             .collect();
@@ -181,8 +212,8 @@ pub fn append(st: &State, q: &str, out: &mut Vec<Hit>) {
         add(notes);
     }
     if cfg.steam {
-        for app in &st.steam_games {
-            let Some(score) = score(&q, &plain(&app.name)) else { continue };
+        for (key, app) in &st.steam_games.entries {
+            let Some(score) = score(&q, key) else { continue };
             let mut h = crate::search::app_hit(st, app, score);
             h.sub = "Steam".into();
             out.push(h);
@@ -197,5 +228,5 @@ pub fn demo(st: &mut State) {
         Instant::now(),
         Arc::from([Item::new("Orbit notes".into(), Target::Note(obsidian::Note { root: PathBuf::from(r"C:\Blue Sky"), path: PathBuf::from(r"C:\Blue Sky\Plans\Orbit notes.md") }))]),
     ));
-    st.steam_games = vec![App { name: "Orbit Racers".into(), id: "steam://rungameid/80000001".into(), place: r"C:\Games\Orbit Racers".into(), ..Default::default() }];
+    st.steam_games = Games::new(&[], vec![App { name: "Orbit Racers".into(), id: "steam://rungameid/80000001".into(), place: r"C:\Games\Orbit Racers".into(), ..Default::default() }]);
 }

@@ -95,7 +95,7 @@ pub enum Msg {
     Uninstalled(String, String, Result<(), String>),
     Rates(smooth_core::convert::Rates),
     Sources(crate::search_sources::Index),
-    Apps(Vec<os::apps::App>, Vec<os::apps::App>),
+    Apps(Vec<os::apps::App>, crate::search_sources::Games),
     /// Installed apps changed on this computer.
     AppsChanged,
     /// Something was written in our own folder, by us or by somebody else.
@@ -350,6 +350,7 @@ pub fn apps(link: &Link, folders: bool) {
         v.sort_by_cached_key(|a| smooth_core::search::plain(&a.name));
         // A newer scan has started in the meantime.
         if APPS.load(SeqCst) == turn {
+            let games = crate::search_sources::Games::new(&v, games);
             link.send(Msg::Apps(v, games));
         }
     });

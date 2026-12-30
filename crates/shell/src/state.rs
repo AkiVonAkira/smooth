@@ -767,7 +767,7 @@ pub struct State {
     pub field: Option<Field>,
     pub rates: smooth_core::convert::Rates,
     pub sources: crate::search_sources::Index,
-    pub steam_games: Vec<os::apps::App>,
+    pub steam_games: crate::search_sources::Games,
     pub results: Vec<Hit>,
     pub start_folder: Option<u32>,
     /// The folders that are open in the list of all apps.
@@ -969,7 +969,7 @@ impl State {
             field: None,
             rates: Default::default(),
             sources: Default::default(),
-            steam_games: vec![],
+            steam_games: Default::default(),
             results: vec![],
             start_folder: None,
             open_folders: Default::default(),

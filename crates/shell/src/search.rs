@@ -218,8 +218,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(s) = quickadd::timer(q) {
         v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
     }
+    let previous = v.len();
+    crate::search_sources::append(st, q, &mut v);
     if let Some((name, url)) = search::shortcut(q) {
-        v.push(hit(&pair(name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
+        let rank = if v.len() > previous { 400 } else { 950 };
+        v.push(hit(&pair(name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), rank));
     }
     let other = search::other_layout(q);
     // Typed in the other layout by mistake. What was typed right comes first.
@@ -227,8 +230,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let score = |name: &str| search::score(q, name).max(mistaken(name));
     let habits = st.habits.lifts(q);
     let habit = |what: &str| habits.get(what).copied().unwrap_or(0);
-    crate::search_sources::append(st, q, &mut v);
-    for a in st.apps.iter().filter(|a| !a.id.starts_with("steam://rungameid/")) {
+    for a in st.apps.iter().filter(|a| !st.steam_games.includes(a)) {
         if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
@@ -414,7 +416,7 @@ mod tests {
         let st = state();
         assert_eq!(results(&st, "claculator")[0].title, "Calculator");
         for q in ["reset", "shot down", "sleap"] {
-            assert!(!results(&st, q).iter().any(|h| matches!(h.act, Act::Session(_))), "{q}");
+            assert!(!results(&st, q).iter().any(|h| matches!(h.act, Act::Session(_) | Act::Open(What::Menu(Menu::Confirm(_))))), "{q}");
         }
         assert!(matches!(results(&st, "restart")[0].act, Act::Open(What::Menu(Menu::Confirm(Confirm::Restart)))));
     }
@@ -436,7 +438,7 @@ mod tests {
         for (typed, found) in [("вшысщкв", "Discord"), (",kjryjn", "Блокнот"), ("ыщгтв", "Sound")] {
             assert_eq!(results(&st, typed)[0].title, found);
         }
-        assert!(!results(&st, "куыефке").iter().any(|h| matches!(h.act, Act::Session(_))), "that is restart");
+        assert!(!results(&st, "куыефке").iter().any(|h| matches!(h.act, Act::Session(_) | Act::Open(What::Menu(Menu::Confirm(_))))), "that is restart");
         st.apps[2].name = "вшысщкв".into();
         assert_eq!(results(&st, "вшысщкв")[0].title, "вшысщкв");
     }
