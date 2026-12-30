@@ -2,26 +2,43 @@
 use super::*;
 use smooth_core::config::Percentage;
 
-fn order_pins<T>(items: &mut [T], pins: &[String], id: impl Fn(&T) -> &str) {
-    let mut start = 0;
-    for pin in pins {
-        let Some(at) = items[start..].iter().position(|item| id(item) == pin) else { continue };
-        let next = items[start..start + at].iter().position(|item| pins.iter().any(|p| p == id(item))).unwrap_or(at);
-        items.swap(start + next, start + at);
-        start += next + 1;
-    }
-}
-
 impl State {
-    pub fn order_on(&self, monitor: isize, mut order: Vec<String>) -> Vec<String> {
-        order_pins(&mut order, self.pins_on(monitor), String::as_str);
-        order
+    pub fn order_on(&self, monitor: isize) -> &[String] {
+        let key = self.pins_of(monitor).unwrap_or_default();
+        self.orders.get(key).map_or_else(|| self.pins_on(monitor), Vec::as_slice)
     }
-    pub fn begin_reorder(&mut self, monitor: isize) {
-        if !self.reordering {
-            self.order = self.order_on(monitor, self.order.clone());
-            self.reordering = true;
+    pub fn refresh_orders(&mut self) {
+        let mut old = std::mem::take(&mut self.orders);
+        for &monitor in &self.bars {
+            let key = self.pins_of(monitor).unwrap_or_default();
+            if self.orders.contains_key(key) {
+                continue;
+            }
+            let pins = self.pins_on(monitor);
+            let mut order = old.remove(key).unwrap_or_default();
+            let open = |t: &Task| t.windows.iter().any(|h| !self.own_only(monitor) || self.wins.iter().any(|w| w.hwnd == *h && self.belongs(w, monitor)));
+            order.retain(|id| pins.contains(id) || self.tasks.iter().any(|t| t.id == *id && open(t)));
+            if !order.iter().filter(|id| pins.contains(id)).eq(pins) {
+                order.retain(|id| !pins.contains(id));
+                order.splice(..0, pins.iter().cloned());
+            }
+            for t in self.tasks.iter().filter(|t| open(t)) {
+                if !order.contains(&t.id) {
+                    order.push(t.id.clone());
+                }
+            }
+            self.orders.insert(key.to_owned(), order);
         }
+    }
+    pub fn save_order(&mut self, monitor: isize, order: Vec<String>, added: &[String]) -> Vec<String> {
+        let pins = order.iter().filter(|p| added.contains(p) || self.pins_on(monitor).contains(p)).cloned().collect();
+        self.orders.insert(self.pins_of(monitor).unwrap_or_default().to_owned(), order);
+        pins
+    }
+    pub fn drop_shortcuts(&mut self, monitor: isize, ids: &[String], after: Option<&str>) -> Vec<String> {
+        let mut order = self.order_on(monitor).to_vec();
+        smooth_core::tasks::put(&mut order, ids, after);
+        self.save_order(monitor, order, ids)
     }
     pub fn device_percent_on(&self, monitor: isize) -> bool {
         self.cfg.device_percent_on(self.key(monitor))
@@ -46,9 +63,11 @@ impl State {
     pub fn apps_on(&self, monitor: isize) -> Vec<Task> {
         let (mut all, n) = (self.apps_beside_recent(monitor), self.recent_on(monitor));
         let own = self.own_only(monitor);
-        if self.pins_of(monitor).is_some() && !self.reordering && self.app_drag.is_none() {
-            order_pins(&mut all, self.pins_on(monitor), |t| &t.id);
-        }
+        let order = match &self.app_drag {
+            Some(d) if d.to == Some(monitor) => &d.order,
+            _ => self.order_on(monitor),
+        };
+        all.sort_by_key(|t| order.iter().position(|id| *id == t.id).unwrap_or(usize::MAX));
         if own && n > 0 || !own && n < self.recent_most() {
             all.retain(|t| !t.windows.is_empty() || t.pinned);
             let recent = self.tasks.iter().filter(|t| t.windows.is_empty() && !t.pinned);
@@ -57,14 +76,13 @@ impl State {
         }
         all
     }
-    /// The bars whose pins changed during a drag, including a move to another screen.
-    pub fn pins_sorted(&self, moved: Option<(&str, isize, isize)>) -> Vec<(Option<String>, Vec<String>)> {
-        let sorted = |m: &isize| {
-            let mut pins = moved.map_or_else(|| self.pins_on(*m).to_vec(), |(id, from, to)| self.pins_moved(*m, id, from, to));
-            pins.sort_by_key(|p| self.order.iter().position(|o| o == p).unwrap_or(usize::MAX));
-            (pins != self.pins_on(*m)).then(|| (self.pins_of(*m).map(str::to_owned), pins))
+    pub fn moved_pins(&mut self, id: &str, from: isize, to: isize, order: Option<Vec<String>>) -> [(Option<String>, Vec<String>); 2] {
+        let source = self.pins_moved(from, id, from, to);
+        let target = match order {
+            Some(order) => self.save_order(to, order, &[id.to_owned()]),
+            None => self.pins_moved(to, id, from, to),
         };
-        self.bars.iter().filter_map(sorted).collect()
+        [(self.pins_of(from).map(str::to_owned), source), (self.pins_of(to).map(str::to_owned), target)]
     }
     pub fn typed_with(&mut self, now: os::keyboard::Now) -> Option<String> {
         let was = std::mem::replace(&mut self.keyboard, now);
@@ -148,10 +166,40 @@ mod tests {
             st.cfg.bar.set_pins(on, pins.clone());
         }
         st.cfg = Config::parse(&st.cfg.text().unwrap());
-        let pins = st.all_pins();
-        st.tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &[], &[]);
-        let shown = [1, 2, 3].map(|m| st.tasks_on(m).into_iter().map(|t| t.id).collect::<Vec<_>>());
-        assert_eq!(shown, saved);
+        for monitor in 1..=3 {
+            st.wins.push(os::wins::Win { hwnd: monitor, monitor, title: "open".into(), aumid: "w".into(), exe: String::new(), pid: 1, minimized: false });
+        }
+        for bars in [vec![1, 2, 3], vec![1, 2], vec![1, 2, 3]] {
+            st.bars = bars;
+            refresh(&mut st);
+            for &m in &st.bars {
+                let shown = st.tasks_on(m);
+                assert_eq!(shown.iter().filter(|t| t.pinned).map(|t| &t.id).collect::<Vec<_>>(), saved[m as usize - 1].iter().collect::<Vec<_>>());
+                assert_eq!(shown.last().unwrap().id, "w");
+            }
+        }
+    }
+    fn refresh(st: &mut State) {
+        let windows: Vec<_> = st.wins.iter().map(|w| (w.hwnd, w.aumid.clone())).collect();
+        st.tasks = smooth_core::tasks::arrange(&mut vec![], &st.all_pins(), &windows, &[]);
+        st.refresh_orders();
+    }
+    fn shown(st: &State) -> [String; 3] {
+        [1, 2, 3].map(|m| st.tasks_on(m).iter().map(|t| t.id.as_str()).collect())
+    }
+    fn bars(main: &str, strip: &str, side: &str) -> State {
+        let mut st = three();
+        for (on, pins) in [(None, main), (Some("strip"), strip), (Some("side"), side)] {
+            st.cfg.bar.set_pins(on, pins.chars().map(|c| c.to_string()).collect());
+        }
+        refresh(&mut st);
+        st
+    }
+    fn transfer(st: &mut State, id: &str, order: Option<Vec<String>>) {
+        for (on, pins) in st.moved_pins(id, 2, 3, order) {
+            st.cfg.bar.set_pins(on.as_deref(), pins);
+        }
+        refresh(st);
     }
     #[test]
     fn a_third_bar_orders_two_shared_pins_after_restart() {
@@ -173,38 +221,53 @@ mod tests {
         }
     }
     #[test]
-    fn a_drag_starts_from_the_order_on_that_bar() {
-        let mut st = three();
-        st.cfg.bar.set_pins(Some("side"), vec!["x".into(), "z".into()]);
-        st.order = vec!["z".into(), "open".into(), "x".into()];
-        st.begin_reorder(3);
-        assert_eq!(st.order, ["x", "open", "z"]);
-        st.order.swap(0, 2);
-        st.begin_reorder(3);
-        let pins = st.all_pins();
-        st.tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &[], &[]);
-        assert_eq!(st.tasks_on(3).iter().map(|t| t.id.as_str()).collect::<String>(), "zx");
+    fn dragging_an_open_window_only_reorders_its_bar() {
+        let mut st = bars("z", "x", "xz");
+        st.wins.push(os::wins::Win { hwnd: 7, monitor: 1, title: "open".into(), aumid: "w".into(), exe: String::new(), pid: 1, minimized: false });
+        refresh(&mut st);
+        assert_eq!(shown(&st), ["zw", "x", "xz"]);
+        let pins = st.save_order(1, vec!["w".into(), "z".into()], &[]);
+        assert_eq!(pins, ["z"]);
+        refresh(&mut st);
+        assert_eq!(shown(&st), ["wz", "x", "xz"]);
+    }
+    #[test]
+    fn dropping_a_shortcut_follows_the_destination_bar() {
+        let mut st = bars("z", "x", "xz");
+        let pins = st.drop_shortcuts(3, &["n".into()], Some("x"));
+        st.cfg.bar.set_pins(Some("side"), pins);
+        refresh(&mut st);
+        assert_eq!(shown(&st), ["z", "x", "xnz"]);
+    }
+    #[test]
+    fn cancelling_a_drag_leaves_no_order_after_reconnect() {
+        let mut st = bars("zx", "a", "xz");
+        st.app_drag = Some(AppDrag { id: "x".into(), from: 3, to: Some(3), order: vec!["z".into(), "x".into()] });
+        assert_eq!(shown(&st), ["zx", "a", "zx"]);
+        st.app_drag = None;
+        st.bars.pop();
+        refresh(&mut st);
+        st.bars.push(3);
+        refresh(&mut st);
+        assert_eq!(shown(&st), ["zx", "a", "xz"]);
+    }
+    #[test]
+    fn moving_between_secondary_bars_keeps_main_unchanged() {
+        for (order, expected) in [(None, "xza"), (Some(vec!["x".into(), "a".into(), "z".into()]), "xaz")] {
+            let mut st = bars("zx", "a", "xz");
+            transfer(&mut st, "a", order);
+            assert_eq!(shown(&st), ["zx", "", expected]);
+        }
     }
     #[test]
     fn an_app_dragged_to_another_screen_keeps_its_place_after_a_restart() {
-        let mut st = three();
-        st.cfg.bar.set_pins(None, vec!["a".into(), "b".into()]);
-        st.cfg.bar.set_pins(Some("strip"), vec!["b".into()]);
-        st.cfg.bar.set_pins(Some("side"), vec!["a".into()]);
-        let shown = |st: &mut State| {
-            let pins = st.all_pins();
-            st.tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &[], &[]);
-            [1, 2, 3].map(|m| st.tasks_on(m).iter().map(|t| t.id.as_str()).collect::<String>())
-        };
-        assert_eq!(shown(&mut st), ["ab", "b", "a"]);
-        smooth_core::tasks::put(&mut st.order, &["b".into()], None);
-        for (on, pins) in st.pins_sorted(Some(("b", 2, 3))) {
-            st.cfg.bar.set_pins(on.as_deref(), pins);
-        }
-        assert_eq!(shown(&mut st), ["ba", "", "ba"]);
-        st.order.clear();
-        assert_eq!(shown(&mut st), ["ba", "", "ba"], "after a restart");
-        assert!(st.pins_sorted(None).is_empty());
+        let mut st = bars("ab", "b", "a");
+        transfer(&mut st, "b", Some(vec!["b".into(), "a".into()]));
+        assert_eq!(shown(&st), ["ab", "", "ba"]);
+        let mut restored = three();
+        restored.cfg = Config::parse(&st.cfg.text().unwrap());
+        refresh(&mut restored);
+        assert_eq!(shown(&restored), ["ab", "", "ba"]);
     }
     #[test]
     fn numbers_beside_batteries_are_there_where_they_are_wanted() {

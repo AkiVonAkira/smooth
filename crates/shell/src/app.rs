@@ -405,8 +405,6 @@ pub struct App {
     devices: Devices,
     /// About updates, from one run to the next.
     memory: Memory,
-    /// The pins the order of the apps was made for.
-    pins_were: Vec<String>,
     quit: bool,
 }
 
@@ -566,7 +564,6 @@ impl App {
             config_at,
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
             memory: store::load(&crate::update::memory_file()),
-            pins_were: vec![],
             quit: false,
         };
         a.tidy();
@@ -2374,8 +2371,7 @@ impl App {
                 ids.push(id);
             }
         }
-        smooth_core::tasks::put(&mut st.order, &ids, after);
-        let pins = st.order.iter().filter(|o| ids.contains(o) || st.pins_on(monitor).contains(o)).cloned().collect();
+        let pins = st.drop_shortcuts(monitor, &ids, after);
         let on = st.pins_of(monitor).map(str::to_owned);
         self.set(|c| {
             c.bar.set_pins(on.as_deref(), pins);
@@ -2390,7 +2386,7 @@ impl App {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let shared = shared(&st.apps);
-        let (pins, main) = (st.all_pins(), st.pins().to_vec());
+        let pins = st.all_pins();
         let mut owner = HashMap::new();
         for (w, _) in &all {
             let was = st.owner.get(&w.hwnd).map_or("", |o| o);
@@ -2426,13 +2422,7 @@ impl App {
         owner.retain(|h, _| list.iter().any(|w| w.hwnd == *h));
         st.away = list.iter().map(|w| w.hwnd).filter(|h| !on_bar && wins::elsewhere(*h)).collect();
         let pairs: Vec<(isize, String)> = list.iter().filter(|w| !st.away.contains(&w.hwnd)).map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
-        if st.cfg.bar.pins.is_none() && self.pins_were != main {
-            // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
-            // of one's own is in the settings.
-            smooth_core::tasks::pins_first(&mut st.order, &main);
-            self.pins_were = main;
-        }
-        let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        let mut tasks = smooth_core::tasks::arrange(&mut vec![], &pins, &pairs, &st.cfg.bar.hidden_apps);
         let most = st.recent_most();
         if most > 0 {
             for t in smooth_core::tasks::opened(&tasks, &st.tasks) {
@@ -2461,6 +2451,7 @@ impl App {
         let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
         st.opened.extend(new);
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        st.refresh_orders();
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
             if !self.st.wins.iter().any(|w| w.hwnd == h) {

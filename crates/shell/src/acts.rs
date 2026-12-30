@@ -200,7 +200,7 @@ impl App {
                 v.retain(|p| *p != id);
                 self.set(|c| c.bar.set_pins(on.as_deref(), v));
             }
-            Act::MovePin(id, from, to) => self.move_pin(id, from, to),
+            Act::MovePin(id, from, to) => self.move_pin(id, from, to, None),
             Act::StartPin(id, on) => {
                 self.arrange(|p| p.set_pin(&id, on));
             }

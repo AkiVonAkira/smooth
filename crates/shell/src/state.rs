@@ -642,13 +642,11 @@ impl TrayDrag {
     }
 }
 
-/// An app taken from the bar of one screen, while the pointer is on another. The settings change when it is let go.
 pub struct AppDrag {
     pub id: String,
     pub from: isize,
     /// The screen whose bar it is over.
     pub to: Option<isize>,
-    /// The order of the apps before.
     pub order: Vec<String>,
 }
 
@@ -704,7 +702,7 @@ pub struct State {
     pub jumps: Vec<Group>,
     /// It runs without a window, but with an icon in the notification area.
     pub in_tray: bool,
-    pub order: Vec<String>,
+    pub orders: HashMap<String, Vec<String>>,
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
     pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
@@ -778,7 +776,6 @@ pub struct State {
     pub tray: Vec<os::tray::Icon>,
     pub tray_drag: Option<TrayDrag>,
     pub app_drag: Option<AppDrag>,
-    pub reordering: bool,
     pub limits_drag: Option<crate::views::limits_pooled::Held>,
 
     pub weather: Option<Weather>,
@@ -938,7 +935,7 @@ impl State {
             tasks: vec![],
             jumps: vec![],
             in_tray: false,
-            order: vec![],
+            orders: HashMap::new(),
             taskbar_pins: vec![],
             shortcuts: vec![],
             icons: Default::default(),
@@ -990,7 +987,6 @@ impl State {
             tray: vec![],
             tray_drag: None,
             app_drag: None,
-            reordering: false,
             limits_drag: None,
             weather: None,
             forecast: 0,
@@ -1258,11 +1254,8 @@ impl State {
         let mut pins = self.pins_on(monitor).to_vec();
         if monitor == from {
             pins.retain(|p| p != id);
-        } else if monitor == to {
-            if !pins.iter().any(|p| p == id) {
-                pins.push(id.to_owned());
-            }
-            pins.sort_by_key(|p| self.order.iter().position(|o| o == p).unwrap_or(usize::MAX));
+        } else if monitor == to && !pins.iter().any(|p| p == id) {
+            pins.push(id.to_owned());
         }
         pins
     }
@@ -1368,7 +1361,7 @@ impl State {
     fn apps_beside_recent(&self, monitor: isize) -> Vec<Task> {
         // As it would be if the one on the pointer were let go now.
         let pins = match &self.app_drag {
-            Some(AppDrag { id, from, to: Some(to), .. }) => Cow::Owned(self.pins_moved(monitor, id, *from, *to)),
+            Some(AppDrag { id, from, to: Some(to), .. }) if from != to => Cow::Owned(self.pins_moved(monitor, id, *from, *to)),
             _ => Cow::Borrowed(self.pins_on(monitor)),
         };
         if !self.own_only(monitor) {
@@ -1718,7 +1711,8 @@ pub mod tests {
         st.cfg.bar.set_pins(Some("tv"), vec!["b".into(), "c".into()]);
         let shown = |st: &mut State| {
             let pins = st.all_pins();
-            st.tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &[], &[]);
+            st.tasks = smooth_core::tasks::arrange(&mut vec![], &pins, &[], &[]);
+            st.refresh_orders();
             [1, 2].map(|m| st.tasks_on(m).iter().map(|t| t.id.as_str()).collect::<String>())
         };
         assert_eq!(shown(&mut st), ["ab", "ab"], "with every app on every bar they are all the same");
@@ -1730,11 +1724,11 @@ pub mod tests {
             assert_eq!(st.pin_screens().iter().map(|d| d.monitor).collect::<Vec<_>>(), [1, 2]);
             assert_eq!([1, 2].map(|m| st.pins_moved(m, "b", 1, 2).concat()), ["a", "bc"], "it was there already");
             // On its way from one to the other it is shown where it would be.
-            st.app_drag = Some(AppDrag { id: "a".into(), from: 1, to: None, order: vec![] });
+            st.app_drag = Some(AppDrag { id: "a".into(), from: 1, to: None, order: vec!["a".into(), "b".into(), "c".into()] });
             assert_eq!(shown(&mut st), ["ab", "bc"]);
             st.app_drag.as_mut().unwrap().to = Some(2);
             assert_eq!(shown(&mut st), ["b", "abc"]);
-            st.app_drag = Some(AppDrag { id: "c".into(), from: 2, to: Some(1), order: vec![] });
+            st.app_drag = Some(AppDrag { id: "c".into(), from: 2, to: Some(1), order: vec!["a".into(), "b".into(), "c".into()] });
             assert_eq!(shown(&mut st), ["abc", "b"]);
             st.app_drag = None;
         }

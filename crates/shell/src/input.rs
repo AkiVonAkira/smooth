@@ -1088,7 +1088,9 @@ impl App {
         if let Some(over) = on.filter(|o| *o != n && own(*o) != own(n)) {
             return self.drag_app_over(n, over, &key);
         }
-        self.end_app_drag();
+        if self.st.app_drag.as_ref().is_some_and(|d| d.to != Some(d.from)) {
+            self.end_app_drag();
+        }
         let (scale, edge) = (self.screens[n].scale, self.screens[n].edge);
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
         let start = edge.turn((s.rect.x, s.rect.y)).0;
@@ -1104,30 +1106,32 @@ impl App {
         let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, way * x);
         // The windows of an app stay together.
         if centres[to].0 != centres[from].0 {
-            self.st.begin_reorder(self.screens[n].m.id);
-            let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
-            if let (Some(a), Some(b)) = (place(&self.st, &centres[from].0), place(&self.st, &centres[to].0)) {
-                move_item(&mut self.st.order, a, b);
-                self.windows();
+            let monitor = self.screens[n].m.id;
+            let mut order = self.st.app_drag.as_ref().map_or_else(|| self.st.order_on(monitor).to_vec(), |d| d.order.clone());
+            let place = |k: &str| order.iter().position(|o| o == k);
+            if let (Some(a), Some(b)) = (place(&centres[from].0), place(&centres[to].0)) {
+                move_item(&mut order, a, b);
+                self.st.app_drag = Some(AppDrag { id: centres[from].0.clone(), from: monitor, to: Some(monitor), order });
+                self.dirty |= topic::APPS;
             }
         }
     }
     /// The app has left its bar for screen `over`, whose bar has pins of its own and makes room for it.
     fn drag_app_over(&mut self, n: usize, over: usize, key: &str) {
-        if self.st.app_drag.is_none() {
+        if self.st.app_drag.as_ref().is_none_or(|d| d.to == Some(d.from)) {
             let spots = self.screens[n].surface(Slot::Bar(Island::Apps)).map(|s| &s.page.out.spots);
             let Some(id) = spots.into_iter().flatten().find(|p| p.drag.as_deref() == Some(key)).and_then(|p| p.act.app().cloned()) else { return };
             let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
-            self.st.app_drag = Some(AppDrag { id, from: self.screens[n].m.id, to: None, order: self.st.order.clone() });
+            self.st.app_drag = Some(AppDrag { id, from: self.screens[n].m.id, to: None, order: vec![] });
             self.dirty |= topic::APPS;
         }
         self.at_the_edge(over);
         let Some(d) = &self.st.app_drag else { return };
         let s = &self.screens[over];
         let place = s.app_drop(&self.st, s.desktop_point(self.last.0, self.last.1), &d.id);
-        let (to, mut order) = (place.as_ref().map(|_| s.m.id), d.order.clone());
+        let to = place.as_ref().map(|_| s.m.id);
+        let mut order = self.st.order_on(s.m.id).to_vec();
         if let Some(after) = place {
-            order = self.st.order_on(s.m.id, order);
             smooth_core::tasks::put(&mut order, std::slice::from_ref(&d.id), after.as_deref());
         }
         if let Some(b) = self.st.icon(&d.id) {
@@ -1136,53 +1140,47 @@ impl App {
                 let _ = s.hold(self.motion, &b, (size, size), self.last, 0.0);
             }
         }
-        if to != d.to || order != self.st.order {
-            self.st.app_drag.as_mut().unwrap().to = to;
-            self.st.order = order;
-            self.windows();
+        if to != d.to || order != d.order {
+            let d = self.st.app_drag.as_mut().unwrap();
+            d.to = to;
+            d.order = order;
             self.dirty |= topic::APPS;
         }
     }
-    /// It is back over its own bar, or nothing came of it.
     fn end_app_drag(&mut self) {
-        let Some(d) = self.st.app_drag.take() else { return };
+        if self.st.app_drag.take().is_none() {
+            return;
+        }
         for s in &mut self.screens {
             s.let_go(self.motion, true);
         }
-        self.st.order = d.order;
-        self.windows();
         self.dirty |= topic::APPS;
     }
-    /// Pin an app to the bar of another screen instead of this one.
-    pub fn move_pin(&mut self, id: String, from: isize, to: isize) {
-        let st = &self.st;
-        let new = st.pins_sorted(Some((&id, from, to)));
-        let profile = st.profile(&id).cloned();
+    pub fn move_pin(&mut self, id: String, from: isize, to: isize, order: Option<Vec<String>>) {
+        let new = self.st.moved_pins(&id, from, to, order);
+        let profile = self.st.profile(&id).cloned();
         self.set(|c| {
             new.into_iter().for_each(|(on, pins)| c.bar.set_pins(on.as_deref(), pins));
             c.bar.profiles.extend(profile.map(|p| (id, p)));
         });
     }
     fn drop_app(&mut self, n: usize, _id: &str) {
-        let reordered = std::mem::take(&mut self.st.reordering);
-        if let Some(AppDrag { id, from, to: Some(to), .. }) = &self.st.app_drag {
-            let (id, from, to) = (id.clone(), *from, *to);
-            self.st.app_drag = None;
-            for s in &mut self.screens {
-                s.let_go(self.motion, true);
-            }
-            self.dirty |= topic::APPS;
-            return self.move_pin(id, from, to);
-        }
-        self.end_app_drag();
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
-        if !reordered {
+        let Some(d) = self.st.app_drag.take() else { return };
+        if d.to == Some(d.from) {
+            let pins = self.st.save_order(d.from, d.order, &[]);
+            if pins != self.st.pins_on(d.from) {
+                let on = self.st.pins_of(d.from).map(str::to_owned);
+                self.set(|c| c.bar.set_pins(on.as_deref(), pins));
+            }
             return;
         }
-        let changed = self.st.pins_sorted(None);
-        if !changed.is_empty() {
-            self.set(|c| changed.into_iter().for_each(|(on, pins)| c.bar.set_pins(on.as_deref(), pins)));
+        for s in &mut self.screens {
+            s.let_go(self.motion, true);
+        }
+        if let Some(to) = d.to {
+            self.move_pin(d.id, d.from, to, Some(d.order));
         }
     }
     /// Can this island be dragged now? The settings may stay open meanwhile: they are what says that it can.
