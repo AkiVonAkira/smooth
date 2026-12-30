@@ -253,6 +253,10 @@ pub const BIG: u32 = 720;
 /// Save a picture that was copied. It gets a name that says something wherever it is dragged to, in a
 /// folder of its own.
 fn keep_picture(p: &Pixels, png: Option<&[u8]>, shot: bool) -> Option<Copied> {
+    save_picture(p, png, shot, |_, _| true).ok()?
+}
+
+pub fn save_picture(p: &Pixels, png: Option<&[u8]>, shot: bool, accept: impl FnOnce(&StashKind, Picture) -> bool) -> std::io::Result<Option<Copied>> {
     let dir = data_dir().join("stash");
     // The same picture gets the same name, so copying it twice keeps it once.
     let sum = p.bgra.as_chunks::<8>().0.iter().fold(p.w as u64 * 31 + p.h as u64, |h, c| (h.rotate_left(5) ^ u64::from_le_bytes(*c)).wrapping_mul(0x517c_c1b7_2722_0a95));
@@ -264,22 +268,23 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, shot: bool) -> Option<Copied> {
         let what = if shot { tr("Screenshot") } else { tr("Picture") };
         own.join(format!("{what} {}.png", date::stamp(os::util::local_now())))
     });
-    let bytes = match os::vault::read(&path) {
-        Ok(b) => b.len(),
-        // Not there yet, or sealed with a key that is gone.
+    let (bytes, pending) = match os::vault::read(&path) {
+        Ok(b) => (b.len(), None),
         Err(_) => {
-            let b = png.map_or_else(|| os::image::png(p), |b| Ok(b.to_vec())).ok()?;
-            let n = b.len();
-            smooth_core::store::write_atomic(&path, &os::vault::seal(b)).ok()?;
-            n
+            let b = png.map_or_else(|| os::image::png(p), |b| Ok(b.to_vec())).map_err(std::io::Error::other)?;
+            (b.len(), Some(b))
         }
     };
+    let kind = StashKind::Image(path.to_string_lossy().into_owned());
+    let picture = Picture { w: p.w, h: p.h, bytes: bytes as u64, shot };
+    if !accept(&kind, picture) {
+        return Ok(None);
+    }
+    if let Some(b) = pending {
+        smooth_core::store::write_atomic(&path, &os::vault::seal(b))?;
+    }
     let k = (BIG as f32 / p.w.max(p.h) as f32).min(1.0);
-    Some(Copied {
-        picture: Some(Picture { w: p.w, h: p.h, bytes: bytes as u64, shot }),
-        small: shot.then(|| p.shrink((p.w as f32 * k) as u32, (p.h as f32 * k) as u32)),
-        kind: StashKind::Image(path.to_string_lossy().into_owned()),
-    })
+    Ok(Some(Copied { picture: Some(picture), small: shot.then(|| p.shrink((p.w as f32 * k) as u32, (p.h as f32 * k) as u32)), kind }))
 }
 
 pub fn reads(link: &Link) {

@@ -55,7 +55,7 @@ try {
   db.close();
 }
 
-const result = Bun.spawnSync([smooth, "--import-ditto-stdin"], {
+const result = Bun.spawnSync([smooth, "--import-ditto-stdin", source], {
   stdin: Buffer.from(`[${clips.join(",")}]`),
   stdout: "inherit",
   stderr: "inherit",

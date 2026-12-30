@@ -86,7 +86,60 @@ pub fn sweep(stash: &Stash) {
     });
 }
 
-pub fn import_ditto() -> std::io::Result<()> {
+#[derive(Default)]
+struct Pictures {
+    read: usize,
+    converted: usize,
+    written: usize,
+}
+
+fn import_pictures(source: &str, stash: &mut Stash) -> Result<Pictures, Box<dyn std::error::Error>> {
+    use rusqlite::{Connection, OpenFlags};
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
+    let db = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut clips = db.prepare(
+        "SELECT m.lDate, max(CASE WHEN d.strClipBoardFormat = 'PNG' THEN d.rowid END),
+                         max(CASE WHEN d.strClipBoardFormat = 'CF_DIB' THEN d.rowid END)
+         FROM Main m JOIN Data d ON d.lParentID = m.lID
+         WHERE m.bIsGroup = 0 AND d.strClipBoardFormat IN ('PNG', 'CF_DIB')
+         GROUP BY m.lID ORDER BY m.lDate DESC, m.lID DESC",
+    )?;
+    let mut data = db.prepare("SELECT ooData FROM Data WHERE rowid = ? AND typeof(ooData) = 'blob' AND length(ooData) BETWEEN 1 AND 400000000")?;
+    let mut rows = clips.query([])?;
+    let mut counts = Pictures::default();
+    while let Some(row) = rows.next()? {
+        counts.read += 1;
+        let Ok(at) = row.get::<_, i64>(0) else { continue };
+        if stash.picture_room().is_none() {
+            continue;
+        }
+        for column in [1, 2] {
+            let Some(id) = row.get::<_, Option<i64>>(column)? else { continue };
+            let mut blobs = data.query([id])?;
+            let Some(blob) = blobs.next()? else { continue };
+            let bytes = blob.get_ref(0)?.as_blob()?;
+            let (pixels, png) = if column == 1 {
+                if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    continue;
+                }
+                let Ok(p) = smooth_platform::image::decode(bytes, 0) else { continue };
+                (p, Some(bytes))
+            } else {
+                let Some(p) = clipboard::dib(bytes) else { continue };
+                (p, None)
+            };
+            if crate::jobs::save_picture(&pixels, png, false, |kind, picture| stash.import_picture(kind.clone(), at, picture))?.is_some() {
+                counts.written += 1;
+                counts.converted += usize::from(png.is_none());
+            }
+            break;
+        }
+    }
+    Ok(counts)
+}
+
+pub fn import_ditto(source: Option<&str>) -> std::io::Result<()> {
     use crate::app::{CONFIG, STASH};
     use std::io::{Error, ErrorKind, Read};
     if !crate::guard::alone() {
@@ -109,10 +162,15 @@ pub fn import_ditto() -> std::io::Result<()> {
     };
     stash.most = Some(smooth_core::config::Config::load(&file(CONFIG)).feeds.remember);
     let (secret, written) = stash.import_text(rows.into_iter().flatten().collect());
-    if written > 0 {
+    let pictures = match source {
+        Some(source) => import_pictures(source, &mut stash).map_err(|e| Error::other(e.to_string()))?,
+        None => Pictures::default(),
+    };
+    if written > 0 || pictures.written > 0 {
         smooth_core::store::write_atomic(&path, &vault::seal(serde_json::to_vec(&stash)?))?;
     }
     println!("Read {read}, skipped as secret {secret}, skipped invalid {invalid}, written {written}");
+    println!("Pictures read {}, converted from DIB {}, skipped {}, written {}", pictures.read, pictures.converted, pictures.read - pictures.written, pictures.written);
     Ok(())
 }
 

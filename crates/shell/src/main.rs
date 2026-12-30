@@ -63,7 +63,7 @@ fn main() {
     match first {
         "" | "--try" => run(first == "--try"),
         "--import-ditto-stdin" => {
-            if let Err(e) = clips::import_ditto() {
+            if let Err(e) = clips::import_ditto(args.get(1).map(String::as_str)) {
                 eprintln!("Clipboard import failed: {e}");
                 std::process::exit(1);
             }

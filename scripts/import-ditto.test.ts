@@ -24,6 +24,45 @@ test("import_filters_and_caps", () => {
   expect(items()[0].at).toBe(100);
 });
 
+test("pictures_prefer_png_fall_back_skip_corruption_and_repeat", () => {
+  const source = join(home, "fixture.db");
+  const db = new Database(source, { create: true });
+  db.run("CREATE TABLE Main (lID INTEGER, lDate INTEGER, bIsGroup INTEGER)");
+  db.run("CREATE TABLE Data (lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB)");
+  const add = (id: number, format: string, data: Buffer) =>
+    db.run("INSERT INTO Data VALUES (?, ?, ?)", [id, format, data]);
+  const dib = (color: number) => {
+    const b = Buffer.alloc(48);
+    b[0] = 40;
+    b[4] = 2;
+    b[8] = 1;
+    b[12] = 1;
+    b[14] = 32;
+    b[40] = color;
+    return b;
+  };
+  const run = () => {
+    const result = Bun.spawnSync([process.execPath, "scripts/import-ditto.ts", source, exe], { env: env() });
+    expect(result.exitCode).toBe(0);
+    return result.stdout.toString();
+  };
+  db.run("INSERT INTO Main VALUES (1, 10, 0)");
+  add(1, "CF_DIB", dib(1));
+  expect(run()).toContain("converted from DIB 1");
+  const png = readFileSync(items()[0].kind.Image);
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  for (let id = 2; id <= 7; id++) {
+    db.run("INSERT INTO Main VALUES (?, ?, 0)", [id, id]);
+    add(id, "CF_DIB", id === 7 ? Buffer.alloc(3) : dib(id));
+  }
+  add(6, "PNG", png);
+  add(5, "PNG", png.subarray(0, 10));
+  db.close();
+  expect(run()).toContain("Pictures read 7, converted from DIB 3, skipped 4, written 3");
+  expect(items().map((i: { at: number }) => i.at)).toEqual([10, 5, 4, 3]);
+  expect(run()).toContain("skipped 7, written 0");
+});
+
 test("import_refuses_busy_folder", async () => {
   const start = () => Bun.spawn(command, { env: env(), stdin: "pipe", stderr: "pipe", stdout: "pipe" });
   const children = [start(), start()];

@@ -291,6 +291,24 @@ impl Stash {
         (secrets, self.items.len() - before)
     }
 
+    pub fn picture_room(&self) -> Option<u64> {
+        let images = self.items.iter().filter(|i| !i.pinned && i.is_image());
+        if images.clone().count() >= Self::pictures(self.most.unwrap_or(Self::OTHERS)) {
+            return None;
+        }
+        Self::PICTURE_BYTES.checked_sub(images.map(StashItem::weight).sum())
+    }
+
+    pub fn import_picture(&mut self, kind: StashKind, at: i64, picture: Picture) -> bool {
+        if self.picture_room().is_none_or(|room| picture.bytes > room) || self.items.iter().any(|i| i.kind == kind) {
+            return false;
+        }
+        let mut item = self.new_item(kind, at);
+        item.picture = Some(picture);
+        self.items.push(item);
+        true
+    }
+
     /// The same thing copied again moves up. Returns image files that fell out.
     pub fn push(&mut self, kind: StashKind, at: i64, picture: Option<Picture>) -> Vec<String> {
         let mut new = match self.items.iter().position(|x| x.kind == kind) {
@@ -434,6 +452,17 @@ mod tests {
         StashKind::Image(format!("{n}.png"))
     }
     const SHOT: Picture = Picture { w: 8, h: 6, bytes: 900, shot: true };
+
+    #[test]
+    fn imported_pictures_respect_both_limits() {
+        let mut stash = Stash { most: Some(5), ..Default::default() };
+        stash.push(image(1), 10, Some(SHOT));
+        assert!(!stash.import_picture(image(1), 9, SHOT));
+        assert!(!stash.import_picture(image(2), 8, Picture { bytes: Stash::PICTURE_BYTES, ..SHOT }));
+        assert!(stash.import_picture(image(3), 7, SHOT));
+        assert!(!stash.import_picture(image(4), 6, SHOT));
+        assert_eq!(stash.items.iter().map(|i| i.at).collect::<Vec<_>>(), [10, 7]);
+    }
 
     #[test]
     fn imported_text_fills_free_slots_in_source_order() {

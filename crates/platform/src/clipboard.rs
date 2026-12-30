@@ -175,13 +175,16 @@ pub fn dropped(d: HDROP) -> Vec<String> {
 }
 
 /// A device-independent bitmap. GDI converts every variant for us.
-fn dib(b: &[u8]) -> Option<Pixels> {
+pub fn dib(b: &[u8]) -> Option<Pixels> {
     unsafe {
         if b.len() < size_of::<BITMAPINFOHEADER>() {
             return None;
         }
         let h = std::ptr::read_unaligned(b.as_ptr() as *const BITMAPINFOHEADER);
         let (w, rows) = (h.biWidth, h.biHeight.unsigned_abs());
+        if h.biPlanes != 1 || !matches!(h.biSize, 40 | 52 | 56 | 108 | 124) || !matches!(h.biCompression, 0 | 3) || h.biClrUsed > 256 {
+            return None;
+        }
         if h.biSize < 40 || w <= 0 || rows == 0 || w > 20_000 || rows > 20_000 || w as usize * rows as usize > crate::image::MOST_PIXELS || !matches!(h.biBitCount, 8 | 16 | 24 | 32) {
             return None;
         }
@@ -302,6 +305,38 @@ mod tests {
         assert_eq!((back.w, back.h), (3, 2));
         assert_eq!(back.bgra, want.into_iter().chain([[0, 0, 0, 255]; 3]).flatten().collect::<Vec<u8>>());
     }
+    #[test]
+    fn dib_rows_and_masks() {
+        for bits in [24u16, 32] {
+            for height in [-2i32, 2] {
+                for masks in [false, true] {
+                    if masks && bits == 24 {
+                        continue;
+                    }
+                    let mut b = vec![0; 40];
+                    b[0] = 40;
+                    b[4] = 1;
+                    b[8..12].copy_from_slice(&height.to_le_bytes());
+                    b[12] = 1;
+                    b[14..16].copy_from_slice(&bits.to_le_bytes());
+                    if masks {
+                        b[16] = 3;
+                        b.extend([0xff0000u32, 0xff00, 0xff].into_iter().flat_map(u32::to_le_bytes));
+                    }
+                    let mut rows = [[1, 2, 3, 0], [4, 5, 6, 0]];
+                    if height > 0 {
+                        rows.reverse();
+                    }
+                    b.extend(rows.concat());
+                    let p = dib(&b).unwrap();
+                    assert_eq!((p.w, p.h), (1, 2));
+                    assert_eq!(p.bgra, [1, 2, 3, 255, 4, 5, 6, 255]);
+                    assert!(dib(&b[..b.len() - 1]).is_none());
+                }
+            }
+        }
+    }
+
     #[test]
     fn many_files_are_kept_whole_or_not_at_all() {
         let kept = |n: u32| {
