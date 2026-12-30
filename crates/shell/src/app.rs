@@ -2265,11 +2265,12 @@ impl App {
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
+        let chord = keys::set_clips_chord(if on && self.st.cfg.feeds.clipboard { &g.clips_chord } else { "" });
         keys::SEARCH.store(g.search_key, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
+        if win_only || alt_tab || chord || on && (g.win_key || g.media_keys || clips || locks) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2847,7 +2848,9 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.remove(&Field::Find);
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
+                for (f, t) in
+                    [(Field::Name, &c.general.name), (Field::ClipsChord, &c.general.clips_chord), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)]
+                {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -3533,7 +3536,7 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
-        } else if was.pill.changes != now.pill.changes {
+        } else if was.pill.changes != now.pill.changes || was.general.clips_chord != now.general.clips_chord || was.feeds.clipboard != now.feeds.clipboard {
             self.take_keys();
         }
         if !now.alerts.shots || !now.feeds.clipboard {

@@ -55,6 +55,34 @@ pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static SAME_APP: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+static CLIPS_CHORD: AtomicU32 = AtomicU32::new(0);
+
+pub fn clips_chord(text: &str) -> Option<u32> {
+    let lower = text.to_ascii_lowercase();
+    let mut parts = lower.split('+').map(str::trim);
+    let key = match parts.next_back()? {
+        "'" => VK_OEM_7.0,
+        "space" => VK_SPACE.0,
+        s if s.len() == 1 && s.as_bytes()[0].is_ascii_alphanumeric() => s.as_bytes()[0].to_ascii_uppercase() as u16,
+        _ => return None,
+    };
+    let mut ctrl = false;
+    let mut shift = false;
+    for part in parts {
+        match part {
+            "ctrl" if !ctrl => ctrl = true,
+            "shift" if !shift => shift = true,
+            _ => return None,
+        }
+    }
+    ctrl.then_some(u32::from(key) | (u32::from(shift) << 16))
+}
+
+pub fn set_clips_chord(text: &str) -> bool {
+    let chord = clips_chord(text);
+    CLIPS_CHORD.store(chord.unwrap_or_default(), Relaxed);
+    chord.is_some()
+}
 pub static SEARCH: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// Whether anybody wants to know of `Key::Language`: 1 for another language, 2 also for another way to write the same one.
@@ -144,6 +172,7 @@ struct On {
     alt_tab: bool,
     volume: bool,
     clips: bool,
+    chord: u32,
     search: bool,
     notes: bool,
     switching: bool,
@@ -294,6 +323,10 @@ impl Machine {
         }
         // Together with another key they can be the shortcut of a program, and Windows takes them for the volume if nobody does.
         let plain = !self.win && !self.alt && !self.shift && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize];
+        if on.chord != 0 && !injected && !self.win && !self.alt && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) && on.chord == u32::from(vk) | (u32::from(self.shift) << 16)
+        {
+            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Clips) };
+        }
         if on.volume && plain {
             let k = match v {
                 VK_VOLUME_UP => Some(Key::VolumeUp),
@@ -515,6 +548,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     alt_tab: ALT_TAB.load(Relaxed),
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
+                    chord: CLIPS_CHORD.load(Relaxed),
                     search: SEARCH.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
@@ -625,8 +659,38 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On =
-        On { win_only: false, win: true, their_start: false, alt_tab: true, volume: true, clips: true, search: true, notes: true, switching: false, above_tab: false, deaf: false, locked: false };
+    const ALL: On = On {
+        win_only: false,
+        win: true,
+        their_start: false,
+        alt_tab: true,
+        volume: true,
+        clips: true,
+        chord: 0,
+        search: true,
+        notes: true,
+        switching: false,
+        above_tab: false,
+        deaf: false,
+        locked: false,
+    };
+
+    #[test]
+    fn clips_chord_uses_virtual_keys() {
+        assert_eq!(clips_chord(" Ctrl + ' "), Some(0xde));
+        assert_eq!(clips_chord("shift+ctrl+v"), Some(0x10056));
+        for bad in ["", "'", "ctrl", "shift+a", "ctrl++", "ctrl+ctrl+v", "ctrl+alt+q"] {
+            assert_eq!(clips_chord(bad), None);
+        }
+        let on = On { clips: false, chord: clips_chord("ctrl+'").unwrap(), ..ALL };
+        let v = run(&mut Machine::default(), &on, &[(VK_RCONTROL.0, true), (0xde, true), (0xde, true), (VK_RCONTROL.0, false), (0xde, false)]);
+        assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::Clips) });
+        assert!(v[2].swallow && v[2].key.is_none() && v[4].swallow && !v[3].swallow);
+        for extra in [ALT, VK_LSHIFT.0, LWIN] {
+            let v = run(&mut Machine::default(), &on, &[(VK_LCONTROL.0, true), (extra, true), (0xde, true)]);
+            assert!(!v[2].swallow);
+        }
+    }
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }

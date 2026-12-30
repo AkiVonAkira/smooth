@@ -180,6 +180,7 @@ pub enum Field {
     Words,
     /// The address of a search engine of one's own.
     Engine,
+    ClipsChord,
     Filter,
     /// The search in what was copied.
     Clips,
