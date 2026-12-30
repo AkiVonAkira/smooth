@@ -48,6 +48,38 @@ impl Drop for Job {
     }
 }
 
+fn start(exe: &Path, args: &[&str], dir: &Path, input: bool) -> Result<(Job, Child)> {
+    let job = Job::new().map_err(Error::other)?;
+    let mut c = Command::new(exe);
+    c.args(args).current_dir(dir).stdin(if input { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut p = c.creation_flags(CREATE_NO_WINDOW.0).spawn()?;
+    if let Err(e) = job.take(&p) {
+        let _ = p.kill();
+        let _ = p.wait();
+        return Err(Error::other(e));
+    }
+    Ok((job, p))
+}
+
+pub(crate) fn output(exe: &Path, args: &[&str], time: Duration, cap: u64) -> Option<Vec<u8>> {
+    let until = Instant::now() + time;
+    let left = || until.saturating_duration_since(Instant::now());
+    let (job, mut p) = start(exe, args, exe.parent()?, false).ok()?;
+    let out = p.stdout.take()?;
+    let (tx, rx) = channel();
+    crate::util::thread("answer", move || {
+        let mut bytes = vec![];
+        if out.take(cap + 1).read_to_end(&mut bytes).is_ok_and(|n| n as u64 <= cap) {
+            let _ = tx.send(bytes);
+        }
+    });
+    let bytes = rx.recv_timeout(left()).ok();
+    let ended = bytes.is_some() && unsafe { WaitForSingleObject(HANDLE(p.as_raw_handle()), left().as_millis() as u32) }.0 == 0;
+    drop(job);
+    let status = p.wait().ok()?;
+    bytes.filter(|_| ended && status.success())
+}
+
 /// Run a program with exactly these arguments, no shell in between, for no longer than `time`. `first` is said to it at once; without it there
 /// is nothing for it to read. `true` if it said all it had to.
 pub fn talk(exe: &Path, args: &[&str], dir: &Path, time: Duration, first: Option<&str>, hear: impl FnMut(&str) -> Next) -> Result<bool> {
@@ -58,16 +90,7 @@ pub fn talk_while(exe: &Path, args: &[&str], dir: &Path, time: Duration, first: 
     const LOOK: Duration = Duration::from_millis(100);
     let until = Instant::now() + time;
     let left = || until.saturating_duration_since(Instant::now());
-    let job = Job::new().map_err(Error::other)?;
-    let mut c = Command::new(exe);
-    c.args(args).current_dir(dir).stdin(if first.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut p = c.creation_flags(CREATE_NO_WINDOW.0).spawn()?;
-    // Nothing runs that could not be ended.
-    if let Err(e) = job.take(&p) {
-        let _ = p.kill();
-        let _ = p.wait();
-        return Err(Error::other(e));
-    }
+    let (job, mut p) = start(exe, args, dir, first.is_some())?;
     let (tx, rx) = channel::<Vec<u8>>();
     if let Some(out) = p.stdout.take() {
         crate::util::thread("answer", move || {
@@ -123,6 +146,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("smooth-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+    #[test]
+    fn output_requires_success_within_the_cap() {
+        let run = |cmd, cap| output(&system("cmd.exe"), &["/d", "/c", cmd], Duration::from_secs(5), cap);
+        assert_eq!(run("echo yes", 5).unwrap(), b"yes\r\n");
+        assert_eq!(run("echo yes", 4), None);
+        assert_eq!(run("exit 1", 5), None);
     }
     #[test]
     fn reads_an_answer() {

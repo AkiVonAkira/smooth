@@ -1,57 +1,59 @@
+use crate::net::Net;
 use crate::util::{open, reg_text, text};
 use crate::vpn::Vpn;
-use std::io::Read;
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Target {
-    Windows(String),
+    #[default]
+    Windows,
     Tailscale,
+    Starting,
     Login,
+    Approval,
     Unavailable,
     Proton,
 }
 
 #[derive(Debug, PartialEq)]
-enum Action<'a> {
-    Profile(&'a str, bool),
-    Cli(&'a str),
+enum Action {
+    Profile,
+    Cli(&'static str),
     Tray,
     Launcher,
+    Wait,
 }
 
 impl Target {
-    pub fn name(&self) -> &str {
+    fn action(self, on: bool) -> Action {
         match self {
-            Self::Windows(name) => name,
-            Self::Proton => "Proton VPN",
-            _ => "Tailscale",
-        }
-    }
-
-    fn action(&self, on: bool) -> Action<'_> {
-        match self {
-            Self::Windows(name) => Action::Profile(name, on),
+            Self::Windows => Action::Profile,
             Self::Tailscale => Action::Cli(if on { "up" } else { "down" }),
-            Self::Login | Self::Unavailable => Action::Tray,
+            Self::Starting => Action::Wait,
+            Self::Login | Self::Approval | Self::Unavailable => Action::Tray,
             Self::Proton => Action::Launcher,
         }
     }
 
-    pub fn opens_app(&self) -> bool {
+    pub fn opens_app(self) -> bool {
         matches!(self.action(true), Action::Launcher | Action::Tray)
     }
+}
 
-    pub(crate) fn switch(&self, on: bool, profile: impl FnOnce(&str, bool) -> bool) -> bool {
-        match self.action(on) {
-            Action::Profile(name, on) => profile(name, on),
+impl Vpn {
+    pub fn app(target: Target, connected: bool) -> Self {
+        let name = if target == Target::Proton { "Proton VPN" } else { "Tailscale" };
+        Self { name: name.into(), target, connected }
+    }
+
+    pub(crate) fn switch(&self, on: bool) -> bool {
+        match self.target.action(on) {
+            Action::Profile => crate::vpn::switch(&self.name, on),
+            Action::Wait => false,
             Action::Launcher => open(&proton().to_string_lossy()),
             Action::Tray => open_tray(),
             Action::Cli(arg) => {
@@ -65,8 +67,18 @@ impl Target {
     }
 }
 
+impl Net {
+    pub(crate) fn begin_vpn(&mut self, row: &Vpn, on: bool) -> bool {
+        if self.dialing.is_some() || row.target == Target::Starting || !self.vpns.contains(row) {
+            return false;
+        }
+        self.dialing = Some((row.clone(), on));
+        true
+    }
+}
+
 fn program_files() -> PathBuf {
-    std::env::var_os("ProgramFiles").map_or_else(|| PathBuf::from(r"C:\Program Files"), PathBuf::from)
+    std::env::var_os("ProgramFiles").map(PathBuf::from).filter(|path| path.is_absolute()).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
 }
 
 fn proton() -> PathBuf {
@@ -85,26 +97,11 @@ fn open_tray() -> bool {
 }
 
 fn tailscale(args: &[&str], seconds: u64) -> Option<Vec<u8>> {
-    let mut child = Command::new(cli()).args(args).creation_flags(CREATE_NO_WINDOW.0).stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped()).spawn().ok()?;
-    let mut pipe = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = vec![];
-        pipe.read_to_end(&mut bytes).ok()?;
-        Some(bytes)
-    });
-    let until = Instant::now() + Duration::from_secs(seconds);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return reader.join().ok()?,
-            Ok(Some(_)) => return None,
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(25)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
+    crate::ask::output(&cli(), args, Duration::from_secs(seconds), 1 << 20)
+}
+
+fn status() -> Option<Vec<u8>> {
+    tailscale(&["status", "--json", "--peers=false"], 3)
 }
 
 #[derive(serde::Deserialize)]
@@ -117,10 +114,12 @@ fn parse(json: &[u8]) -> Vpn {
     let state = serde_json::from_slice::<Status>(json).ok().map(|s| s.state);
     let target = match state.as_deref() {
         Some("NeedsLogin") => Target::Login,
-        Some("Running" | "Stopped" | "Starting") => Target::Tailscale,
+        Some("NeedsMachineAuth") => Target::Approval,
+        Some("Starting") => Target::Starting,
+        Some("Running" | "Stopped") => Target::Tailscale,
         _ => Target::Unavailable,
     };
-    Vpn { target, connected: state.as_deref() == Some("Running") }
+    Vpn::app(target, state.as_deref() == Some("Running"))
 }
 
 fn is_proton(up: bool, name: &str, description: &str) -> bool {
@@ -147,27 +146,32 @@ pub struct Apps {
 }
 
 impl Apps {
-    pub(crate) fn append(&mut self, rows: &mut Vec<Vpn>, refresh: impl FnOnce(u64)) {
-        const INTERVAL_MS: u64 = 15_000;
+    pub(crate) fn append(&mut self, rows: &mut Vec<Vpn>) {
         if self.next.is_none_or(|next| Instant::now() >= next) {
             self.rows.clear();
             if cli().is_file() {
-                self.rows.push(parse(&tailscale(&["status", "--json"], 3).unwrap_or_default()));
+                self.rows.push(parse(&status().unwrap_or_default()));
             }
             if proton().is_file() {
-                self.rows.push(Vpn { target: Target::Proton, connected: proton_connected() });
+                self.rows.push(Vpn::app(Target::Proton, proton_connected()));
             }
-            self.next = Some(Instant::now() + Duration::from_millis(INTERVAL_MS));
-            if !self.rows.is_empty() {
-                refresh(INTERVAL_MS);
-            }
+            self.next = Some(Instant::now() + Duration::from_secs(15));
         }
         rows.extend_from_slice(&self.rows);
     }
 
-    pub(crate) fn switched(&mut self, on: bool) {
-        if let Some(row) = self.rows.iter_mut().find(|r| r.target == Target::Tailscale) {
-            row.connected = on;
+    pub(crate) fn deadline(&self, watching: bool) -> Option<Instant> {
+        self.next.filter(|_| watching && !self.rows.is_empty())
+    }
+
+    pub(crate) fn finish(&mut self, dialing: Option<(Vpn, bool)>, done: bool) {
+        let Some((row, on)) = dialing else { return };
+        if row.target == Target::Windows && !done {
+            open(crate::vpn::PAGE);
+        } else if row.target == Target::Tailscale && done {
+            if let Some(cached) = self.rows.iter_mut().find(|r| r.target == Target::Tailscale) {
+                cached.connected = on;
+            }
         }
     }
 }
@@ -178,10 +182,21 @@ mod tests {
 
     #[test]
     fn tailscale_status() {
-        assert_eq!(parse(br#"{"BackendState":"Running"}"#), Vpn { target: Target::Tailscale, connected: true });
-        assert_eq!(parse(br#"{"BackendState":"Stopped"}"#), Vpn { target: Target::Tailscale, connected: false });
-        assert_eq!(parse(br#"{"BackendState":"NeedsLogin"}"#), Vpn { target: Target::Login, connected: false });
-        assert_eq!(parse(b"garbage"), Vpn { target: Target::Unavailable, connected: false });
+        assert_eq!(parse(br#"{"BackendState":"Running"}"#), Vpn::app(Target::Tailscale, true));
+        assert_eq!(parse(br#"{"BackendState":"Stopped"}"#), Vpn::app(Target::Tailscale, false));
+        assert_eq!(parse(br#"{"BackendState":"NeedsLogin"}"#), Vpn::app(Target::Login, false));
+        assert_eq!(parse(b"garbage"), Vpn::app(Target::Unavailable, false));
+    }
+
+    #[test]
+    fn starting_waits_and_approval_opens_the_tray() {
+        let row = parse(br#"{"BackendState":"Starting"}"#);
+        let mut net = Net { vpns: vec![row.clone()], ..Net::default() };
+        assert!(!net.begin_vpn(&row, true));
+        assert_eq!(row.target.action(true), Action::Wait);
+        let approval = parse(br#"{"BackendState":"NeedsMachineAuth"}"#);
+        assert_eq!(approval.target, Target::Approval);
+        assert_eq!(approval.target.action(true), Action::Tray);
     }
 
     #[test]
@@ -200,24 +215,48 @@ mod tests {
         assert_eq!(Target::Login.action(true), Action::Tray);
         for on in [true, false] {
             assert_eq!(Target::Proton.action(on), Action::Launcher);
-            assert!(Target::Windows("Tailscale".into()).switch(on, |name, connect| name == "Tailscale" && connect == on));
+            let profile = Vpn { name: "Tailscale".into(), ..Vpn::default() };
+            assert_eq!(profile.target.action(on), Action::Profile);
         }
     }
 
     #[test]
+    fn only_one_switch_can_run_at_a_time() {
+        let row = Vpn::app(Target::Tailscale, false);
+        let other = Vpn { name: "Home".into(), ..Vpn::default() };
+        let mut net = Net { vpns: vec![row.clone(), other.clone()], ..Net::default() };
+        assert!(net.begin_vpn(&row, true));
+        assert!(!net.begin_vpn(&row, false));
+        assert!(!net.begin_vpn(&other, true));
+        assert_eq!(net.dialing.take(), Some((row.clone(), true)));
+        net.vpns[0].connected = true;
+        assert!(!net.begin_vpn(&row, true));
+        assert!(net.begin_vpn(&other, true));
+    }
+
+    #[test]
+    fn an_early_wake_keeps_the_same_deadline() {
+        let next = Instant::now() + Duration::from_secs(15);
+        let mut apps = Apps { next: Some(next), rows: vec![Vpn::app(Target::Tailscale, false)] };
+        apps.append(&mut vec![]);
+        assert_eq!(apps.deadline(true), Some(next));
+        assert_eq!(apps.deadline(false), None);
+    }
+
+    #[test]
     fn a_switch_updates_the_row_without_another_status_process() {
-        let mut apps = Apps { next: Some(Instant::now() + Duration::from_secs(15)), rows: vec![Vpn { target: Target::Tailscale, connected: false }] };
-        apps.switched(true);
-        let mut rows = vec![Vpn { target: Target::Windows("Tailscale".into()), connected: false }];
-        apps.append(&mut rows, |_| panic!("unexpected refresh"));
+        let mut apps = Apps { next: Some(Instant::now() + Duration::from_secs(15)), rows: vec![Vpn::app(Target::Tailscale, false)] };
+        apps.finish(Some((apps.rows[0].clone(), true)), true);
+        let mut rows = vec![Vpn { name: "Tailscale".into(), ..Vpn::default() }];
+        apps.append(&mut rows);
         assert!(!rows[0].connected);
-        assert_eq!(rows[1], Vpn { target: Target::Tailscale, connected: true });
+        assert_eq!(rows[1], Vpn::app(Target::Tailscale, true));
     }
 
     #[test]
     #[ignore = "requires an installed Tailscale client"]
     fn probe_backend() {
-        let json = tailscale(&["status", "--json"], 3).unwrap();
+        let json = status().unwrap();
         println!("{}", serde_json::from_slice::<Status>(&json).unwrap().state);
     }
 }

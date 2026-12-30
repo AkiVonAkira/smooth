@@ -344,7 +344,7 @@ pub enum Act {
     Airplane(bool),
     Hotspot(bool),
     /// Connect a VPN, or let it go.
-    Vpn(os::vpn::Target, bool),
+    Vpn(os::vpn::Vpn, bool),
     Night(bool),
     /// Windows and the apps, not our own theme.
     AllDark(bool),

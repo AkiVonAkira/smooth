@@ -393,8 +393,9 @@ fn wide_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::Vpn => {
             let on = n.vpns.iter().find(|v| v.connected);
             let sub = match &n.dialing {
-                Some((_, connect)) => under_way(*connect),
-                None => on.map_or(tr("Not connected"), |v| v.target.name()),
+                Some((v, connect)) if !v.target.opens_app() => under_way(*connect),
+                None if on.is_none() && n.vpns.iter().any(|v| v.target == vpn::Target::Starting) => tr("Connecting…"),
+                _ => on.map_or(tr("Not connected"), |v| &v.name),
             };
             wide(ui, r, t, g::VPN, "VPN", sub, on.is_some(), dial(st), Some(open(Quick::Vpn)));
         }
@@ -636,8 +637,8 @@ fn dial(st: &State) -> Act {
     let all = &st.net.vpns;
     match (all.iter().find(|v| v.connected), all.as_slice()) {
         _ if st.net.dialing.is_some() => Act::Open(What::Quick(Quick::Vpn)),
-        (Some(v), _) => Act::Vpn(v.target.clone(), false),
-        (_, [v]) => Act::Vpn(v.target.clone(), true),
+        (Some(v), _) => Act::Vpn(v.clone(), false),
+        (_, [v]) if v.target != vpn::Target::Starting => Act::Vpn(v.clone(), true),
         (_, []) => page(Tile::Vpn),
         _ => Act::Open(What::Quick(Quick::Vpn)),
     }
@@ -802,11 +803,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
         Quick::Vpn => {
             for v in &st.net.vpns {
                 let r = a.cut_top(48.0).inset(0.0, 2.0);
-                let (sub, act) = match &st.net.dialing {
-                    Some((target, connect)) if *target == v.target => (under_way(*connect), None),
-                    _ => (vpn_apps::subtitle(v), Some(Act::Vpn(v.target.clone(), !v.connected))),
-                };
-                line(ui, r, (Tile::Vpn, g::VPN), v.target.name(), (sub, c.dim), v.connected, None, act);
+                let (sub, act) = vpn_apps::row(v, st.net.dialing.as_ref());
+                line(ui, r, (Tile::Vpn, g::VPN), &v.name, (sub, c.dim), v.connected, None, act);
             }
         }
         Quick::Sound => {
@@ -855,7 +853,7 @@ fn line(ui: &mut Ui, r: Rect, (t, glyph): (Tile, char), name: &str, (sub, col): 
     ui.p.icon(glyph, q.cut_left(20.0), 15.0, if on { c.accent } else { c.dim });
     q.cut_left(12.0);
     match &act {
-        Some(Act::Vpn(target, _)) if target.opens_app() => ui.p.icon(g::RIGHT, q.cut_right(12.0), 11.0, c.faint),
+        Some(Act::Vpn(v, _)) if v.target.opens_app() => ui.p.icon(g::RIGHT, q.cut_right(12.0), 11.0, c.faint),
         Some(Act::Device(_, connect) | Act::Vpn(_, connect)) => {
             let label = if *connect { tr("Connect") } else { tr("Disconnect") };
             let b = q.cut_right(ui.p.measure(label, 12.0, 600) + 22.0);

@@ -57,7 +57,7 @@ pub struct Net {
     /// Also only those that are watched.
     pub vpns: Vec<Vpn>,
     /// The one that is being connected, or let go.
-    pub dialing: Option<(vpn::Target, bool)>,
+    pub dialing: Option<(Vpn, bool)>,
     pub networks: Vec<Wifi>,
     pub scanning: bool,
     /// Windows wants the location permission before it lists networks.
@@ -158,9 +158,9 @@ pub enum Cmd {
     Airplane(bool),
     Hotspot(bool),
     /// Connect a VPN, or let it go.
-    Vpn(vpn::Target, bool),
+    Vpn(Vpn, bool),
     /// Whether that worked.
-    Dialed(vpn::Target, bool),
+    Dialed(bool),
     Watch(Watch),
     /// Connect a paired device, or let it go.
     Ask(u128, bool),
@@ -387,11 +387,11 @@ impl Scan {
             (WlanScan(w.handle, &w.interface, None, None, None) == 0).then_some(scan)
         }
     }
-    fn next(rx: &Receiver<Cmd>, until: Option<Instant>) -> Option<Cmd> {
-        let Some(until) = until else { return rx.recv().ok() };
+    fn next(rx: &Receiver<Cmd>, scan: Option<Instant>, vpn: Option<Instant>) -> Option<Cmd> {
+        let Some(until) = scan.into_iter().chain(vpn).min() else { return rx.recv().ok() };
         match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
             Ok(c) => Some(c),
-            Err(RecvTimeoutError::Timeout) => Some(Cmd::Scanned(until)),
+            Err(RecvTimeoutError::Timeout) => Some(if scan == Some(until) { Cmd::Scanned(until) } else { Cmd::Refresh }),
             Err(RecvTimeoutError::Disconnected) => None,
         }
     }
@@ -576,25 +576,13 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                         crate::util::open(hotspot::PAGE);
                     }
                 }
-                Cmd::Vpn(target, on) => {
-                    if !target.opens_app() {
-                        net.dialing = Some((target.clone(), on));
-                    }
+                Cmd::Vpn(row, on) if net.begin_vpn(&row, on) => {
                     let own = own.clone();
                     crate::util::thread("vpn", move || {
-                        let done = vpn::switch(&target, on);
-                        let _ = own.send(Cmd::Dialed(target, done));
+                        let _ = own.send(Cmd::Dialed(row.switch(on)));
                     });
                 }
-                Cmd::Dialed(target, done) => {
-                    if let Some((vpn::Target::Tailscale, on)) = net.dialing.take_if(|d| d.0 == target).filter(|_| done) {
-                        apps.switched(on);
-                    }
-                    if !done && matches!(target, vpn::Target::Windows(_)) {
-                        // There Windows asks for the password, or says what is wrong.
-                        crate::util::open(vpn::PAGE);
-                    }
-                }
+                Cmd::Dialed(done) => apps.finish(net.dialing.take(), done),
                 Cmd::Watch(w) => watch = w,
                 Cmd::Airplane(on) => {
                     flight = on;
@@ -691,7 +679,8 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                 net.hotspot = hotspot::get();
             }
             if watch.vpn {
-                net.vpns = vpn::list(&mut apps, |ms| later(&own, ms, Cmd::Refresh));
+                net.vpns = vpn::list();
+                apps.append(&mut net.vpns);
             }
             if net.wifi != Some(true) {
                 pending = None;
@@ -713,7 +702,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                 last = Some(net.clone());
                 post(net.clone());
             }
-            let Some(c) = Scan::next(&rx, pending.as_ref().map(|s| s.notice.until)) else { break };
+            let Some(c) = Scan::next(&rx, pending.as_ref().map(|s| s.notice.until), apps.deadline(watch.vpn)) else { break };
             cmd = c;
         }
     });
@@ -762,9 +751,10 @@ mod tests {
     fn a_missing_notification_leaves_other_requests_free_and_still_updates_the_list() {
         let (tx, rx) = channel();
         tx.send(Cmd::Disconnect).unwrap();
-        assert!(matches!(Scan::next(&rx, Some(Instant::now() + Duration::from_secs(4))), Some(Cmd::Disconnect)));
+        assert!(matches!(Scan::next(&rx, Some(Instant::now() + Duration::from_secs(4)), None), Some(Cmd::Disconnect)));
         let until = Instant::now();
-        assert!(matches!(Scan::next(&rx, Some(until)), Some(Cmd::Scanned(t)) if t == until));
+        assert!(matches!(Scan::next(&rx, Some(until), None), Some(Cmd::Scanned(t)) if t == until));
+        assert!(matches!(Scan::next(&rx, Some(until + Duration::from_secs(4)), Some(until)), Some(Cmd::Refresh)));
     }
     #[test]
     fn names_are_also_given_as_bytes() {
