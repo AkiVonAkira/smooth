@@ -426,7 +426,8 @@ fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let mut foot = a.cut_bottom(20.0);
     let action = match st.results.get(st.selected).map(|h| &h.act) {
-        Some(Act::Emoji(_) | Act::Paste(_)) => tr("Paste"),
+        Some(Act::Emoji(_)) => "Insert",
+        Some(Act::Paste(_)) => tr("Paste"),
         Some(Act::Copy(_)) => tr("Copy"),
         _ => tr("Open"),
     };
