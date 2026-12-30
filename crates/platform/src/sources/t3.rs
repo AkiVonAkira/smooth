@@ -12,7 +12,10 @@ pub(crate) struct Thread {
 }
 
 impl Thread {
-    pub(crate) fn parse(values: Vec<String>) -> Option<Self> {
+    pub(crate) fn rows(rows: Vec<Vec<String>>) -> Vec<Self> {
+        rows.into_iter().filter_map(Self::parse).collect()
+    }
+    fn parse(values: Vec<String>) -> Option<Self> {
         let [id, title, updated, project, parent, run, status, queued, request, background] = <[String; 10]>::try_from(values).ok()?;
         let row = Row { id, title, project, parent, run, status, queued: queued == "1", request, background };
         Some(Self { row, updated: updated.parse().ok()? })
@@ -44,6 +47,14 @@ pub fn threads() -> Vec<(String, String, i64, String)> {
     let Some(rows) = snapshot(&root) else { return vec![] };
     let Some(base) = agents::link(&root, "") else { return vec![] };
     rows.iter().filter(|t| !t.row.title.is_empty()).map(|t| (t.row.title.clone(), t.row.project.clone(), t.updated, format!("{base}{}", smooth_core::search::encode(&t.row.id)))).collect()
+}
+
+#[test]
+fn bad_timestamp_skips_only_one_thread() {
+    let row = |id: &str, at: &str| [id, "Demo", at, "Sample", "", "run", "running", "1", "", ""].map(String::from).into();
+    let threads = Thread::rows(vec![row("a", "1704067200"), row("b", "invalid"), row("c", "1704067220")]);
+    assert_eq!(threads.iter().map(|t| t.row.id.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+    assert!(threads.iter().all(|t| t.row.queued));
 }
 
 #[test]

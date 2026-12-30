@@ -59,7 +59,7 @@ pub fn read(root: &Path) -> Option<Vec<Row>> {
 
 pub(crate) fn query(root: &Path) -> Option<Vec<Thread>> {
     let rows = Db::open(&database(root))?.rows(THREADS, 2)?;
-    rows.into_iter().map(Thread::parse).collect()
+    Some(Thread::rows(rows))
 }
 
 /// The address that shows a thread in T3 Code.
