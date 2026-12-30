@@ -717,7 +717,7 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
-        crate::views::previews_wide::look(&mut self.st, self.shown.panel.as_ref().map(|p| &p.what), self.screens.first().map(|s| s.input));
+        crate::views::previews_wide::look(&mut self.st, self.shown.panel.as_ref().map(|p| &p.what), dirty, self.screens.first().map(|s| s.input));
         let mut failed = false;
         let mut whole = dirty == topic::ALL;
         for s in &mut self.screens {

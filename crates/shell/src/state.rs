@@ -620,7 +620,7 @@ pub struct State {
     pub apps: Vec<os::apps::App>,
     pub wins: Vec<os::wins::Win>,
     /// How large the pictures of the windows in the open panel are, see `views::previews_wide`.
-    pub shapes: std::collections::HashMap<isize, (f32, f32)>,
+    pub shapes: crate::views::previews_wide::Shapes,
     /// Those of them on other virtual desktops, if Windows is set to show them in Alt+Tab only and not on the bar.
     pub away: Vec<isize>,
     /// Window → app id.

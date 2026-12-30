@@ -335,12 +335,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Switcher
         }
         "windows" => What::Windows("Notes".into()),
-        // One maximized on an ultrawide screen, alone or beside others.
-        "windows-wide" | "windows-mixed" => {
-            st.wins.retain(|w| name == "windows-mixed" || w.hwnd <= 61);
-            st.shapes = [(61, (3440.0, 1440.0)), (62, (1920.0, 1080.0)), (63, (1080.0, 1920.0))].into();
-            What::Windows("Notes".into())
-        }
+        "windows-wide" | "windows-mixed" => views::previews_wide::staged(st, name),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
             st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
