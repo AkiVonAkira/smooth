@@ -8,7 +8,7 @@ use smooth_compose::Align;
 use smooth_core::agents::{Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, Shows, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{comma, pair, plural, span, tr};
@@ -22,6 +22,9 @@ use smooth_platform::tray::Pace;
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+/// Before the first app and after the last. With what is free in a slot, a highlight there is as far from the end as from the edges.
+pub const END: f32 = 1.0;
+const SIDE: f32 = 4.0;
 /// The sprite of the mark, among those of the apps, and the picture for it among the chosen ones.
 pub const START: &str = "start:";
 pub const BIN: &str = "shell:RecycleBinFolder";
@@ -522,7 +525,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         return;
     }
     let edge = edge(st);
-    f.gap(5.0);
+    f.gap(SIDE);
     if others {
         f.add(28.0, |ui, r| {
             let q = cell(r, edge, 28.0, 32.0);
@@ -547,7 +550,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Quick(Quick::Main)));
         });
     }
-    f.gap(5.0);
+    f.gap(SIDE);
 }
 
 /// What a virtual desktop is called.
@@ -559,7 +562,7 @@ pub fn desk_name(st: &State, n: usize) -> String {
 }
 fn desks(f: &mut Flow, st: &State) {
     let (c, edge) = (f.c, st.cfg.bar.edge);
-    f.gap(8.0);
+    f.gap(5.0);
     for (n, d) in st.desks.all.iter().enumerate() {
         let on = n == st.desks.shown;
         let w = if st.cfg.bar.desktops == Desks::Numbers || on { 26.0 } else { 18.0 };
@@ -575,12 +578,13 @@ fn desks(f: &mut Flow, st: &State) {
                 return ui.out.sprites.push(Sprite { key: format!("desk:{}", d.id), r: cell(r, edge, w, 7.0), draw: Drawn::Dot(col), badge: None, magnify: false });
             }
             if on {
-                ui.p.fill(r.center(22.0, 22.0), 11.0, c.accent);
+                let r = r.center(22.0, 22.0);
+                ui.p.fill(r, ui.nest.fit(r, 11.0), c.accent);
             }
             ui.center(&(n + 1).to_string(), r, 12.0, 600, if on { c.on_accent } else { c.dim });
         });
     }
-    f.gap(8.0);
+    f.gap(5.0);
 }
 
 /// One number with a ring around the sign, or all by itself. Then its colour has to say when it is too much.
@@ -632,7 +636,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Desktops => return desks(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
-            f.gap(6.0);
+            f.gap(SIDE);
             let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
@@ -655,14 +659,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
-            if let Some(l) = st.keyboard.layout() {
+            if let Some(l) = st.keyboard.layout().filter(|_| st.cfg.status.keyboard != Shows::Never) {
                 chunk(f, tr("Keyboard language"), l.name.clone(), Some(l.name.clone()), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| {
                     // As wide as the widest of them, so that the clock stays where it is.
                     let widest = st.keyboard.layouts.iter().map(|l| l.short.as_str()).max_by(|a, b| f.wide(a, 12.5, 600).total_cmp(&f.wide(b, 12.5, 600)));
                     f.sized(st.keyboard.sign.unwrap_or(&l.short), widest.unwrap_or(""), 12.5, 600, c.dim);
                 });
             }
-            batteries::show(f, st, &chunk);
+            batteries::show(f, st, ctx, &chunk);
             let shown = symbols(st);
             if !shown.is_empty() {
                 let words = status(st);
@@ -681,7 +685,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             (Symbol::Battery, Some(b)) => {
                                 f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
                                 let low = b.percent <= Status::LOW && !b.plugged;
-                                let number = match st.cfg.status.battery_percent {
+                                let number = match st.battery_percent_on(ctx.monitor) {
                                     Percentage::Always => true,
                                     Percentage::Low => low,
                                     Percentage::Never => false,
@@ -699,9 +703,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             // All of a date in numbers is too long for an upright bar.
             let date = st.bar_date(if f.down && st.cfg.status.date != DateShows::Off { DateShows::Day } else { st.cfg.status.date });
             // With everything hidden there would be no island left to click on.
-            let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == 6.0;
+            let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == SIDE;
             if !clock && date.is_empty() {
-                f.gap(6.0);
+                f.gap(SIDE);
                 return;
             }
             let long = st.long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
@@ -727,7 +731,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 f.sized(&time, &like, 13.5, 600, c.text);
             });
-            f.gap(6.0);
+            f.gap(SIDE);
             return;
         }
         _ => {}
@@ -932,9 +936,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let down = f.down;
             f.add(if down { 30.0 } else { 74.0 }, |ui, r| {
                 let r = if down { r.inset(5.0, 0.0) } else { r.inset(0.0, 5.0) };
+                let q = ui.nest.fit(r, r.h / 2.0);
                 match st.desktops.get(&ctx.monitor) {
-                    Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
-                    None => ui.p.fill(r, r.h / 2.0, c.track),
+                    Some(b) => ui.p.image(b, r, q, 1.0),
+                    None => ui.p.fill(r, q, c.track),
                 }
             });
             f.gap(5.0);
@@ -1013,13 +1018,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let (c, edge) = (f.c, edge(st));
     let icon = st.cfg.bar.icon_size;
     let title = titles(st, ctx).0;
-    f.gap(5.0);
+    f.gap(END);
     let tasks = st.tasks_on(ctx.monitor);
     // Without the button there has to be another way to Start, and something else on the island.
     let start = st.cfg.bar.start_button;
     if start != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty() {
         f.add(SLOT, |ui, r| {
-            let a = cell(r, edge, 36.0, 32.0);
+            let a = cell(r, edge, 38.0, 34.0);
             let draw = match start {
                 StartButton::Squares => Drawn::Squares,
                 StartButton::Picture => st.cfg.bar.icons.get(START).and_then(|p| st.icon(p)).map_or(Drawn::Mark, |b| Drawn::Icon(b, 1.0)),
@@ -1069,7 +1074,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             };
             ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: true });
             if alert {
-                ui.p.fill(cell(r, edge, 36.0, 34.0), 11.0, c.warn.alpha(0.22));
+                let r = cell(r, edge, 38.0, 34.0);
+                ui.p.fill(r, ui.nest.fit(r, 11.0), c.warn.alpha(0.22));
             }
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
@@ -1108,7 +1114,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(cell(r, edge, 36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            ui.spot(cell(r, edge, 38.0, 34.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
     if st.cfg.bar.recycle_bin {
@@ -1119,7 +1125,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.tip = st.cfg.bar.labels.then(|| tr("Recycle Bin").into());
         });
     }
-    f.gap(5.0);
+    f.gap(END);
 }
 
 /// What an agent is up to.

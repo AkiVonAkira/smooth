@@ -264,7 +264,7 @@ fn media(ui: &mut Ui, r: Rect) {
     let mut a = r.inset(12.0, 12.0);
     let cover = a.cut_left(92.0);
     match &st.cover {
-        Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
+        Some(k) => ui.p.image(&k.1, cover, ui.shape(cover, 13.0), 1.0),
         None => {
             ui.plate(cover, 13.0, c.track);
             ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
@@ -298,7 +298,7 @@ fn media(ui: &mut Ui, r: Rect) {
         let b = top.cut_right(34.0);
         let b = rect(b.x, b.y - 3.0, 28.0, 28.0);
         if on {
-            ui.p.fill(b, 14.0, tint.alpha(0.3));
+            ui.p.fill(b, ui.shape(b, 14.0), tint.alpha(0.3));
         }
         let back = tabs(st).first().copied().unwrap_or_default();
         ui.icon_button(b, g::TEXT, tr("Lyrics"), Act::Tab(if on { back } else { Tab::Lyrics })).role = Role::Toggle(on);
@@ -393,7 +393,7 @@ pub(super) fn transport_keys(
             None => smooth_core::color::Color::WHITE,
         };
         ui.p.icon(if playing { g::PAUSE } else { g::PLAY }, k, 14.0, ink);
-        ui.spot(k, if playing { tr("Pause") } else { tr("Play") }, 16.0, Act::Media(cmd));
+        ui.spot(k, if playing { tr("Pause") } else { tr("Play") }, 16.0, Act::Media(cmd)).glow = Some(16.0);
     }
     if let Some(cmd) = next {
         ui.icon_button(n, g::NEXT, tr("Next"), Act::Media(cmd));
@@ -617,9 +617,9 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
             let on = d == st.day;
             let q = r.center(36.0, 36.0);
             if on {
-                ui.p.fill(q, 12.0, c.accent);
+                ui.p.fill(q, ui.shape(q, 12.0), c.accent);
             } else if d == today {
-                ui.p.stroke(q, 12.0, 1.5, c.accent);
+                ui.p.stroke(q, ui.shape(q, 12.0), 1.5, c.accent);
             }
             let col = if on {
                 c.on_accent
@@ -717,6 +717,17 @@ mod tests {
     use crate::ui::tests::{screen, state, Easel};
     use smooth_core::config::Edge;
     use smooth_platform::notify::Note;
+
+    #[test]
+    fn the_light_on_play_stays_round_while_it_is_pressed() {
+        let mut st = state();
+        st.cfg.look.corners = 0.0;
+        let cmd = || Some(smooth_platform::media::Cmd::Toggle);
+        let out = Easel::new().draw(&st, screen(1080.0), (200.0, 40.0), |ui| transport_keys(ui, rect(0.0, 0.0, 200.0, 40.0), true, cmd(), cmd(), cmd()));
+        let corners = |by| out.spots.iter().map(|s| s.corner(by)).collect::<Vec<_>>();
+        assert_eq!(corners(0.0), [0.0, 16.0, 0.0]);
+        assert_eq!(corners(2.0), [0.0, 14.0, 0.0]);
+    }
 
     fn notes(n: u32) -> Vec<Note> {
         (1..=n)

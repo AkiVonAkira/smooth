@@ -112,11 +112,14 @@ struct Body {
     pushed: Option<(Instant, f32, f32, Spring)>,
     /// Whose list it is, if it is the list of a day.
     day: Option<Date>,
+    beside: Option<views::nest::Shape>,
     /// Read from right to left, so its mark is on the left.
     rtl: bool,
     out: Out,
 }
 
+/// How far that draws in under a finger.
+pub const PRESSED: f32 = 2.0;
 /// What shows where the pointer is: a light, or a frame in a contrast theme.
 fn hover(cx: &Cx, area: (f32, f32)) -> Result<Frame> {
     let pal = &cx.st.pal;
@@ -161,6 +164,7 @@ impl Body {
             centre: None,
             pushed: None,
             day,
+            beside: None,
             rtl: cx.st.rtl,
             out: Out::default(),
         })
@@ -195,6 +199,7 @@ impl Body {
             l.paint(self.area.w, h, k, |p| {
                 p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
                     let mut ui = Ui::new(p, cx.st, cx.ctx);
+                    ui.nest.within(self.beside);
                     if self.day.is_some() {
                         views::day(&mut ui);
                     } else {
@@ -559,6 +564,7 @@ impl Page {
                 b
             }
         };
+        b.beside = self.out.beside.filter(|_| day.is_none());
         b.paint(cx, w, true)?;
         b.middle(cx, w)?;
         Ok(Some(b))
@@ -902,8 +908,8 @@ impl Page {
             _ => self.part(p).map(|b| &b.hover),
         };
         if let Some(f) = frame {
-            let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
-            f.squeeze(by, on)?;
+            let (by, on) = if at.is_some() { (PRESSED, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
+            f.squeeze(by * k, self.spot(p).map_or(0.0, |s| s.corner(by)) * k, on)?;
         }
         let time = cx.motion.bloom();
         let Some(((x, y), (r, q))) = at.zip(self.spot(p).and_then(|s| Some((s.r, s.glow?)))).filter(|_| !time.is_zero()) else { return Ok(()) };
@@ -1047,7 +1053,7 @@ impl Page {
         for f in [&self.body, &self.day].into_iter().flatten().filter_map(|b| b.focus.as_ref()) {
             f.hide(Duration::ZERO)?;
         }
-        let Some((p, r, q)) = p.and_then(|p| self.spot(p).map(|s| (p, s.r, s.glow.unwrap_or(10.0)))) else { return Ok(()) };
+        let Some((p, r, q)) = p.and_then(|p| self.spot(p).map(|s| (p, s.r, s.corner(0.0)))) else { return Ok(()) };
         let k = cx.scale;
         let make = |w: f32, h: f32| Frame::new(cx.gfx, (w, h), (2.0 * k).round(), cx.st.pal.text);
         match p {

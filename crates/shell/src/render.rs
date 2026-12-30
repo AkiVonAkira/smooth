@@ -4,12 +4,13 @@ use crate::overlay::{self, Panel};
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
+mod hover;
 use smooth_compose::painter::Shared;
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Contrast};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
+use smooth_core::config::{Agents, AppsAs, AppsOn, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
@@ -31,7 +32,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [contrast] [12h] [many] [t3] [en|pl|ru|…] [scale=1.5] [screen=1366x768] [scroll=300] [open=home] [set=status.seconds=true] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light] [contrast] [12h] [many] [t3] [en|pl|ru|…] [scale=1.5] [screen=1366x768] [scroll=300] [open=home] [set=status.seconds=true] [wall=picture.jpg] [accent=#rrggbb] [hover=Start] [press=Start]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene. `open`: what is to
 /// be open beside the whole bar, or what its pill tells.
 pub fn run(args: &[String]) -> Result<()> {
@@ -41,6 +42,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
         smooth_core::i18n::set_language(args.iter().find(|a| smooth_core::i18n::find(a).is_some()).map_or("en", |a| a.as_str()));
+        hover::ask(args);
         let gfx = Gfx::new()?;
         // `digits=٠` for the ones that the region of Windows would ask for.
         gfx.shared.set_locale(smooth_core::i18n::tag(), val("digits").and_then(|d| d.chars().next()).unwrap_or(smooth_core::i18n::zero()));
@@ -69,7 +71,7 @@ pub fn run(args: &[String]) -> Result<()> {
             st.contrast = Some(Contrast { window, text, highlight, highlight_text, link });
         }
         st.colour(st.pal.dark, st.accent);
-        if !st.cfg.status.names_keyboard(&[1, 2]) {
+        if !st.cfg.watches_keyboard(|| vec![1, 2]) {
             st.keyboard = Default::default();
         }
         gfx.shared.set_family(&st.cfg.look.font);
@@ -145,6 +147,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        // The bar of a second screen, which shows only its own apps.
+        "bar-second" | "menu-second" | "menu-pin-to" => {
+            let id = |n: usize| st.apps[n].id.clone();
+            let (here, pinned) = ([id(0), id(2), id(6)], vec![id(1), id(3)]);
+            (st.main, st.bars, st.cfg.bar.apps_on) = (2, vec![2, 1], AppsOn::Own);
+            st.displays = [(2, "Desk"), (1, "TV")].map(|(monitor, key)| Display { monitor, key: key.into(), name: key.into() }).to_vec();
+            for w in st.wins.iter_mut().filter(|w| !here.contains(&w.aumid)) {
+                w.monitor = 2;
+            }
+            let paint = pinned[1].clone();
+            st.cfg.bar.set_pins(Some("TV"), pinned);
+            match name {
+                "menu-second" => What::Menu(Menu::App(paint)),
+                "menu-pin-to" => What::Menu(Menu::PinTo(paint)),
+                _ => return Some(vec![]),
+            }
+        }
         "bar-squares" => {
             st.cfg.bar.start_button = StartButton::Squares;
             return Some(vec![]);
@@ -754,7 +773,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
-                "windows": out.thumbs.iter().map(|(h, r)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
+                "windows": out.thumbs.iter().map(|(h, r, _)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
                 "spots": out.spots.iter().map(|s| serde_json::json!({ "name": s.label, "at": four(s.r) })).collect::<Vec<_>>(),
             });
             all.insert(key, view);
@@ -803,6 +822,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         let mut ui = Ui::new(p, st, ctx);
         views::draw(&mut ui, w);
         out = ui.done();
+        hover::light(p, st, &out);
         if let Some((r, q)) = out.ring {
             p.stroke(r, q, 2.0, st.pal.accent);
         }
@@ -827,13 +847,14 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         if let Some(r) = out.caret {
             p.fill(r, 0.8, st.pal.accent);
         }
-        for (h, r) in &out.thumbs {
-            p.fill_gradient(views::previews_wide::filled(st, *h, *r), 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
+        for (h, r, q) in &out.thumbs {
+            p.fill_gradient(views::previews_wide::filled(st, *h, *r), *q, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
             p.inner(rect(r.x, r.y - scroll.min(h - r.h).max(0.0), r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
+                ui.nest.within(out.beside);
                 views::body(&mut ui, w);
                 if let Some(d) = st.pin_drag.as_ref().filter(|d| d.folder.is_some() == matches!(w, What::StartFolder(_))) {
                     for (i, tile) in d.tiles.iter().enumerate() {
@@ -845,6 +866,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                     }
                 }
                 let o = ui.done();
+                hover::light(p, st, &o);
                 if let Some((r, q)) = o.ring {
                     p.stroke(r, q, 2.0, st.pal.accent);
                 }
@@ -856,7 +878,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         }
         if let Some((r, h)) = out.day {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
+            p.inner(rect(r.x, r.y, r.w, h), |p| {
+                let mut ui = Ui::new(p, st, ctx);
+                views::day(&mut ui);
+                let o = ui.done();
+                hover::light(p, st, &o);
+            });
             p.unclip();
         }
     });
@@ -872,7 +899,7 @@ fn source(st: &State, sh: &Shared, mut ctx: Ctx, w: &What) -> Rect {
     let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
     let s = edge.seat(screen, r);
     let n = if *w == What::Start { 0.0 } else { 2.0 };
-    edge.place(screen, Seat { at: s.at + 5.0 + n * views::bar::SLOT, len: views::bar::SLOT, ..s })
+    edge.place(screen, Seat { at: s.at + views::bar::END + n * views::bar::SLOT, len: views::bar::SLOT, ..s })
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
