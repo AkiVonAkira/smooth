@@ -318,7 +318,6 @@ fn an_account_t3_does_not_know_stays_beside_those_it_does() {
     // The last answer of T3 Code, kept from before a start, takes nothing away either.
     let (old, _) = Kept::read(&Kept::new(now, &r, &told()).text()).unwrap().open();
     assert_eq!(names(&old, copy()).0, all);
-    // The same plan is not enough where the clocks say that it is another account, or where that one is found already.
     let max = |resets_at: i64| Plan {
         id: format!("f#{resets_at}"),
         name: "Claude Max 5x".into(),
@@ -327,7 +326,29 @@ fn an_account_t3_does_not_know_stays_beside_those_it_does() {
         ..Default::default()
     };
     let of = |own| board(own, Some(&r), &told(), now).1.pools(|_| false, now)[0].accounts.len();
-    assert_eq!([of(vec![max(0)]), of(vec![max(now + DAY)]), of(vec![max(0), max(1798930800)])], [1, 2, 2]);
+    assert_eq!([of(vec![max(0)]), of(vec![max(now + DAY)]), of(vec![max(0), max(1798930800)])], [2, 2, 2]);
+}
+#[test]
+fn the_same_plan_without_a_clock_is_another_account() {
+    let now = at(SEEN);
+    let r = Report::read(SEEN).unwrap();
+    let plus = |used: f32, resets_at: i64| Plan {
+        id: "f#Codex Plus".into(),
+        name: "Codex Plus".into(),
+        maker: "Codex Plus".into(),
+        windows: vec![Window { used, length: 7 * DAY, resets_at, ..Default::default() }],
+        seen: now + DAY,
+        ..Default::default()
+    };
+    let codex = |own| {
+        let (plans, b) = board(vec![own], Some(&r), &told(), now);
+        let week = |a: &Account| (a.id.starts_with("f#"), a.caps.iter().find(|c| c.kind == Kind::Weekly).unwrap().used as i32);
+        let mut all: Vec<_> = b.pools(|_| false, now).into_iter().find(|p| p.driver == "codex").unwrap().accounts.iter().map(week).collect();
+        all.sort();
+        (all, plans.iter().filter(|p| p.maker.starts_with("Codex")).count())
+    };
+    assert_eq!(codex(plus(5.0, 0)), (vec![(false, 61), (false, 100), (true, 5)], 3), "nobody says that it is the Plus T3 Code knows");
+    assert_eq!(codex(plus(5.0, 1799105632)), (vec![(false, 100), (true, 5)], 2), "the clock says it");
 }
 #[test]
 fn accounts_of_ones_own_belong_to_the_service_in_their_name() {

@@ -802,13 +802,7 @@ pub fn board(mut plans: Vec<Plan>, report: Option<&Report>, told: &Plans, now: i
     let from_t3 = accounts.len();
     let read: Vec<Account> = plans.iter().map(Account::from).collect();
     let find = |p: &Plan, new| accounts.iter().position(|a| a.id == p.id).or_else(|| accounts.iter().position(|a| same(a, new, now)));
-    let mut met: Vec<Option<usize>> = plans.iter().zip(&read).map(|(p, new)| find(p, new)).collect();
-    for i in (0..met.len()).filter(|i| by_hand(&plans[*i])) {
-        // The name of a plan says less than a clock, so it only finds an account that nothing else is.
-        if met[i].is_none() {
-            met[i] = by_plan(&accounts, &read[i], now).filter(|at| !met.contains(&Some(*at)));
-        }
-    }
+    let met: Vec<Option<usize>> = plans.iter().zip(&read).map(|(p, new)| find(p, new)).collect();
     for ((p, new), at) in plans.iter().zip(read).zip(&met) {
         let known = &mut accounts[..from_t3];
         // What the tools left here does not say whose it is. T3 Code does, so without a clock to compare it is the one that counts.
@@ -858,12 +852,6 @@ pub fn board(mut plans: Vec<Plan>, report: Option<&Report>, told: &Plans, now: i
 fn by_hand(p: &Plan) -> bool {
     p.id.contains('#')
 }
-/// The only one of that service with the same plan, unless their clocks say that it is another one.
-fn by_plan(known: &[Account], new: &Account, now: i64) -> Option<usize> {
-    let plan = plan_name(new)?;
-    let mut all = known.iter().enumerate().filter(|(_, a)| a.driver == new.driver && plan_name(a).is_some_and(|p| p.eq_ignore_ascii_case(plan)));
-    all.next().filter(|x| all.next().is_none() && agree(x.1, new, now).is_some()).map(|x| x.0)
-}
 /// How much newer something written by hand has to be: T3 Code looks every few minutes, and as long as it does, its numbers are shown.
 const LATE: i64 = 900;
 impl Account {
@@ -900,10 +888,6 @@ fn called(a: &Account) -> String {
 }
 /// Two readings of one account: where both have a clock, it shows the same time. A single one could be chance between two services.
 fn same(a: &Account, b: &Account, now: i64) -> bool {
-    agree(a, b, now).is_some_and(|met| met >= if a.driver == b.driver { 1 } else { 2 })
-}
-/// How many clocks both have. `None` if one shows another time.
-fn agree(a: &Account, b: &Account, now: i64) -> Option<usize> {
     let clock = |c: &Cap| c.resets_at.filter(|at| *at > now);
     let mut met = 0;
     for (kind, at) in b.caps.iter().filter_map(|c| Some((c.kind, clock(c)?))) {
@@ -912,11 +896,11 @@ fn agree(a: &Account, b: &Account, now: i64) -> Option<usize> {
             continue;
         }
         if !theirs.any(|t| (t - at).abs() <= 120) {
-            return None;
+            return false;
         }
         met += 1;
     }
-    Some(met)
+    met >= if a.driver == b.driver { 1 } else { 2 }
 }
 /// Limits on everything, which Smooth has no word for.
 const WHOLE: [&str; 4] = ["Session", "Weekly", "Monthly", "Overall"];
