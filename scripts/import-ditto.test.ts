@@ -1,0 +1,62 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const exe = resolve(process.env.SMOOTH_EXE ?? "target/x86_64-pc-windows-gnu/debug/smooth.exe");
+const command = [exe, "--import-ditto-stdin"];
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(resolve("target/ditto-test-"));
+  writeFileSync(join(home, "config.toml"), "[feeds]\nremember = 10\n");
+});
+afterEach(() => rmSync(home, { recursive: true, force: true }));
+const env = () => ({ ...process.env, SMOOTH_HOME: home });
+const items = () => JSON.parse(readFileSync(join(home, "stash.json"), "utf8")).items;
+const send = (input: string) => Bun.spawnSync(command, { env: env(), stdin: Buffer.from(input) });
+
+test("import_filters_and_caps", () => {
+  const clips = Array.from({ length: 15 }, (_, i) => [100 - i, `fixture ${i}`]);
+  const result = send(JSON.stringify([[101, "password=fake123456"], ...clips]));
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout.toString()).toContain("skipped as secret 1");
+  expect(items()).toHaveLength(10);
+  expect(items()[0].at).toBe(100);
+});
+
+test("import_refuses_busy_folder", async () => {
+  const start = () => Bun.spawn(command, { env: env(), stdin: "pipe", stderr: "pipe", stdout: "pipe" });
+  const children = [start(), start()];
+  try {
+    const refused = await Promise.race(children.map(async child => { await child.exited; return child; }));
+    expect(refused.exitCode).toBe(1);
+    expect(await new Response(refused.stderr).text()).toContain("Close Smooth");
+  } finally {
+    for (const child of children) if (child.exitCode === null) child.stdin.end();
+    await Promise.all(children.map(child => child.exited));
+  }
+});
+
+test("import_rejects_bad_json_and_oversize_input", () => {
+  expect(send("[bad").stderr.toString()).toContain("Invalid Ditto input");
+  expect(send("[]".padEnd(12 * 1024 * 1024 + 1)).stderr.toString()).toContain("exceeds 12 MiB");
+});
+
+test("old_ditto_skips_bad_rows", () => {
+  const source = join(home, "fixture.db");
+  const db = new Database(source, { create: true });
+  db.run("CREATE TABLE Main (lID INTEGER, lDate INTEGER, bIsGroup INTEGER, clipOrder REAL)");
+  db.run("CREATE TABLE Data (lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB)");
+  const text = (s: string) => Buffer.from(s, "utf16le");
+  const data = [text("first\\Ā"), Buffer.from([1]), null, text("no date"), text("\ud800"), text("last\0\ud800"), ...Array(6).fill(text("extra"))];
+  data.forEach((value, i) => {
+    db.run("INSERT INTO Main VALUES (?, ?, 0, ?)", [i, i === 3 ? null : i, 20 - i]);
+    db.run("INSERT INTO Data VALUES (?, 'CF_UNICODETEXT', ?)", [i, value]);
+  });
+  db.close();
+  const result = Bun.spawnSync([process.execPath, "scripts/import-ditto.ts", source, exe], { env: env() });
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout.toString()).toContain("Read 10, skipped as secret 0, skipped invalid 4, written 3");
+  expect(items().map((i: { at: number }) => i.at)).toEqual([0, 5, 6]);
+  expect(items()[1].kind.Text).toBe("last");
+});

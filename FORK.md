@@ -10,7 +10,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 
 | What a person sees | Where | Test |
 | --- | --- | --- |
-| With Smooth closed, `bun scripts/import-ditto.ts <Ditto.db> <smooth.exe>` fills remaining clipboard space with Ditto text, skipping secrets. | `scripts/import-ditto.ts`, `main.rs`, `app.rs`, `clips.rs`, `stash.rs` | `imported_text_fills_free_slots_in_source_order` |
+| With Smooth closed, `bun scripts/import-ditto.ts <Ditto.db> <smooth.exe>` fills remaining clipboard space with Ditto text, skipping secrets. | `scripts/import-ditto.ts`, `main.rs`, `app.rs`, `clips.rs`, `stash.rs` | `imported_text_fills_free_slots_in_source_order`, `import_filters_and_caps`, `import_refuses_busy_folder`, `import_rejects_bad_json_and_oversize_input`, `old_ditto_skips_bad_rows` |
 | Ctrl+1 through Ctrl+9 paste the matching item in the current clipboard results. | `clips.rs`, `views/clips.rs` | `quick_keys_paste_in_result_order`, picture: clips |
 | Clipboard shortcuts can open near the caret, then the pointer, then the bar. | `config.rs`, `views/settings.rs`, `util.rs`, `input.rs`, `state.rs`, `app.rs`, `overlay.rs`, `render.rs` | `clips_follow_the_caret_without_leaving_the_screen`, picture: clips-caret |
 | Settings, Keys accepts a second clipboard shortcut such as Ctrl+' alongside Win+V. | `config.rs`, `keys.rs`, `app.rs`, `state.rs`, `acts.rs`, `views/settings.rs` | `clips_chord_uses_virtual_keys`, picture: settings-keys |

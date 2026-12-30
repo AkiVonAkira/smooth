@@ -82,12 +82,19 @@ pub fn sweep(stash: &Stash) {
 
 pub fn import_ditto() -> std::io::Result<()> {
     use crate::app::{CONFIG, STASH};
-    use std::io::{Error, ErrorKind};
-    if win::there() {
-        return Err(Error::other("Close Smooth before importing into this data folder"));
+    use std::io::{Error, ErrorKind, Read};
+    if !crate::guard::alone() {
+        return Err(Error::other("Close Smooth or wait for the other import to finish"));
     }
-    let rows: Vec<(i64, String)> = serde_json::from_reader(std::io::stdin().lock()).map_err(|_| Error::other("Invalid Ditto input"))?;
+    const MAX_INPUT: u64 = 12 * 1024 * 1024;
+    let mut input = Vec::new();
+    std::io::stdin().lock().take(MAX_INPUT + 1).read_to_end(&mut input)?;
+    if input.len() as u64 > MAX_INPUT {
+        return Err(Error::other("Ditto input exceeds 12 MiB"));
+    }
+    let rows: Vec<Option<(i64, String)>> = serde_json::from_slice(&input).map_err(|_| Error::other("Invalid Ditto input"))?;
     let read = rows.len();
+    let invalid = rows.iter().filter(|r| r.is_none()).count();
     let path = file(STASH);
     let mut stash: Stash = match vault::read(&path) {
         Ok(data) => serde_json::from_slice(&data).map_err(|_| Error::other("Cannot read the existing stash"))?,
@@ -95,11 +102,11 @@ pub fn import_ditto() -> std::io::Result<()> {
         Err(e) => return Err(e),
     };
     stash.most = Some(smooth_core::config::Config::load(&file(CONFIG)).feeds.remember);
-    let (secret, written) = stash.import_text(rows);
+    let (secret, written) = stash.import_text(rows.into_iter().flatten().collect());
     if written > 0 {
         smooth_core::store::write_atomic(&path, &vault::seal(serde_json::to_vec(&stash)?))?;
     }
-    println!("Read {read}, skipped as secret {secret}, written {written}");
+    println!("Read {read}, skipped as secret {secret}, skipped invalid {invalid}, written {written}");
     Ok(())
 }
 
