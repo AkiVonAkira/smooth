@@ -2,7 +2,27 @@
 use super::*;
 use smooth_core::config::Percentage;
 
+fn order_pins<T>(items: &mut [T], pins: &[String], id: impl Fn(&T) -> &str) {
+    let mut start = 0;
+    for pin in pins {
+        let Some(at) = items[start..].iter().position(|item| id(item) == pin) else { continue };
+        let next = items[start..start + at].iter().position(|item| pins.iter().any(|p| p == id(item))).unwrap_or(at);
+        items.swap(start + next, start + at);
+        start += next + 1;
+    }
+}
+
 impl State {
+    pub fn order_on(&self, monitor: isize, mut order: Vec<String>) -> Vec<String> {
+        order_pins(&mut order, self.pins_on(monitor), String::as_str);
+        order
+    }
+    pub fn begin_reorder(&mut self, monitor: isize) {
+        if !self.reordering {
+            self.order = self.order_on(monitor, self.order.clone());
+            self.reordering = true;
+        }
+    }
     pub fn device_percent_on(&self, monitor: isize) -> bool {
         self.cfg.device_percent_on(self.key(monitor))
     }
@@ -26,6 +46,9 @@ impl State {
     pub fn apps_on(&self, monitor: isize) -> Vec<Task> {
         let (mut all, n) = (self.apps_beside_recent(monitor), self.recent_on(monitor));
         let own = self.own_only(monitor);
+        if self.pins_of(monitor).is_some() && !self.reordering && self.app_drag.is_none() {
+            order_pins(&mut all, self.pins_on(monitor), |t| &t.id);
+        }
         if own && n > 0 || !own && n < self.recent_most() {
             all.retain(|t| !t.windows.is_empty() || t.pinned);
             let recent = self.tasks.iter().filter(|t| t.windows.is_empty() && !t.pinned);
@@ -34,8 +57,7 @@ impl State {
         }
         all
     }
-    /// The pins of every bar that change once they follow `order`, which all bars share. `moved`: an app that goes from one
-    /// bar to another. The others have to follow too, or `all_pins` puts the old order back after a restart.
+    /// The bars whose pins changed during a drag, including a move to another screen.
     pub fn pins_sorted(&self, moved: Option<(&str, isize, isize)>) -> Vec<(Option<String>, Vec<String>)> {
         let sorted = |m: &isize| {
             let mut pins = moved.map_or_else(|| self.pins_on(*m).to_vec(), |(id, from, to)| self.pins_moved(*m, id, from, to));
@@ -113,12 +135,59 @@ mod tests {
         list(&mut st);
         assert_eq!(ids(&st), ["pw", "xy"]);
     }
-    #[test]
-    fn an_app_dragged_to_another_screen_keeps_its_place_after_a_restart() {
+    fn three() -> State {
         let mut st = two();
         st.bars.push(3);
         st.displays.push(Display { monitor: 3, key: "side".into(), name: "side".into() });
         st.cfg.bar.apps_on = AppsOn::Own;
+        st
+    }
+    fn restart_with(saved: [Vec<String>; 3]) {
+        let mut st = three();
+        for (on, pins) in [None, Some("strip"), Some("side")].into_iter().zip(&saved) {
+            st.cfg.bar.set_pins(on, pins.clone());
+        }
+        st.cfg = Config::parse(&st.cfg.text().unwrap());
+        let pins = st.all_pins();
+        st.tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &[], &[]);
+        let shown = [1, 2, 3].map(|m| st.tasks_on(m).into_iter().map(|t| t.id).collect::<Vec<_>>());
+        assert_eq!(shown, saved);
+    }
+    #[test]
+    fn a_third_bar_orders_two_shared_pins_after_restart() {
+        restart_with([vec!["z".into()], vec!["x".into()], vec!["x".into(), "z".into()]]);
+    }
+    #[test]
+    fn three_bars_restore_independent_pin_orders() {
+        let mut seed = 1911u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed >> 16
+        };
+        for _ in 0..128 {
+            restart_with(std::array::from_fn(|_| {
+                let mut pins = ["a", "b", "c", "d", "e"];
+                pins.sort_by_cached_key(|_| next());
+                pins.into_iter().take(next() as usize % 6).map(String::from).collect()
+            }));
+        }
+    }
+    #[test]
+    fn a_drag_starts_from_the_order_on_that_bar() {
+        let mut st = three();
+        st.cfg.bar.set_pins(Some("side"), vec!["x".into(), "z".into()]);
+        st.order = vec!["z".into(), "open".into(), "x".into()];
+        st.begin_reorder(3);
+        assert_eq!(st.order, ["x", "open", "z"]);
+        st.order.swap(0, 2);
+        st.begin_reorder(3);
+        let pins = st.all_pins();
+        st.tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &[], &[]);
+        assert_eq!(st.tasks_on(3).iter().map(|t| t.id.as_str()).collect::<String>(), "zx");
+    }
+    #[test]
+    fn an_app_dragged_to_another_screen_keeps_its_place_after_a_restart() {
+        let mut st = three();
         st.cfg.bar.set_pins(None, vec!["a".into(), "b".into()]);
         st.cfg.bar.set_pins(Some("strip"), vec!["b".into()]);
         st.cfg.bar.set_pins(Some("side"), vec!["a".into()]);

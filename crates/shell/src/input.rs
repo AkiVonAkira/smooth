@@ -1104,6 +1104,7 @@ impl App {
         let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, way * x);
         // The windows of an app stay together.
         if centres[to].0 != centres[from].0 {
+            self.st.begin_reorder(self.screens[n].m.id);
             let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
             if let (Some(a), Some(b)) = (place(&self.st, &centres[from].0), place(&self.st, &centres[to].0)) {
                 move_item(&mut self.st.order, a, b);
@@ -1126,6 +1127,7 @@ impl App {
         let place = s.app_drop(&self.st, s.desktop_point(self.last.0, self.last.1), &d.id);
         let (to, mut order) = (place.as_ref().map(|_| s.m.id), d.order.clone());
         if let Some(after) = place {
+            order = self.st.order_on(s.m.id, order);
             smooth_core::tasks::put(&mut order, std::slice::from_ref(&d.id), after.as_deref());
         }
         if let Some(b) = self.st.icon(&d.id) {
@@ -1162,6 +1164,7 @@ impl App {
         });
     }
     fn drop_app(&mut self, n: usize, _id: &str) {
+        let reordered = std::mem::take(&mut self.st.reordering);
         if let Some(AppDrag { id, from, to: Some(to), .. }) = &self.st.app_drag {
             let (id, from, to) = (id.clone(), *from, *to);
             self.st.app_drag = None;
@@ -1174,7 +1177,9 @@ impl App {
         self.end_app_drag();
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
-        // The order is the same on all of them.
+        if !reordered {
+            return;
+        }
         let changed = self.st.pins_sorted(None);
         if !changed.is_empty() {
             self.set(|c| changed.into_iter().for_each(|(on, pins)| c.bar.set_pins(on.as_deref(), pins)));

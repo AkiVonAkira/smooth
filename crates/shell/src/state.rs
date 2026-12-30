@@ -778,6 +778,7 @@ pub struct State {
     pub tray: Vec<os::tray::Icon>,
     pub tray_drag: Option<TrayDrag>,
     pub app_drag: Option<AppDrag>,
+    pub reordering: bool,
     pub limits_drag: Option<crate::views::limits_pooled::Held>,
 
     pub weather: Option<Weather>,
@@ -989,6 +990,7 @@ impl State {
             tray: vec![],
             tray_drag: None,
             app_drag: None,
+            reordering: false,
             limits_drag: None,
             weather: None,
             forecast: 0,
