@@ -61,6 +61,12 @@ fn main() {
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
         "" | "--try" => run(first == "--try"),
+        "--import-ditto-stdin" => {
+            if let Err(e) = clips::import_ditto() {
+                eprintln!("Clipboard import failed: {e}");
+                std::process::exit(1);
+            }
+        }
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");

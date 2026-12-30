@@ -259,15 +259,43 @@ impl Stash {
     pub const fn pictures(others: usize) -> usize {
         others * 2 / 5
     }
+    fn new_item(&mut self, kind: StashKind, at: i64) -> StashItem {
+        // The number may be missing in the file, and two things must not have the same.
+        self.next = self.items.iter().map(|i| i.id).fold(self.next, u64::max) + 1;
+        StashItem { id: self.next, at, pinned: false, kind, picture: None }
+    }
+
+    pub fn import_text(&mut self, clips: Vec<(i64, String)>) -> (usize, usize) {
+        let before = self.items.len();
+        let other = self.items.iter().filter(|i| !i.pinned && !i.is_image());
+        let mut bytes: u64 = other.clone().map(StashItem::weight).sum();
+        let mut room = self.most.unwrap_or(Self::OTHERS).saturating_sub(other.count());
+        let mut secrets = 0;
+        for (at, text) in clips {
+            if crate::secrets::looks_secret(&text) {
+                secrets += 1;
+                continue;
+            }
+            if room == 0 || text.trim().is_empty() || bytes + text.len() as u64 > Self::TEXT_BYTES {
+                continue;
+            }
+            let len = text.len() as u64;
+            let kind = StashKind::Text(text);
+            if !self.items.iter().any(|i| i.kind == kind) {
+                let item = self.new_item(kind, at);
+                self.items.push(item);
+                bytes += len;
+                room -= 1;
+            }
+        }
+        (secrets, self.items.len() - before)
+    }
+
     /// The same thing copied again moves up. Returns image files that fell out.
     pub fn push(&mut self, kind: StashKind, at: i64, picture: Option<Picture>) -> Vec<String> {
         let mut new = match self.items.iter().position(|x| x.kind == kind) {
             Some(i) => self.items.remove(i),
-            None => {
-                // The number may be missing in the file, and two things must not have the same.
-                self.next = self.items.iter().map(|i| i.id).fold(self.next, u64::max) + 1;
-                StashItem { id: self.next, at, pinned: false, kind, picture: None }
-            }
+            None => self.new_item(kind, at),
         };
         new.at = at;
         if let Some(p) = picture {
@@ -407,6 +435,15 @@ mod tests {
     }
     const SHOT: Picture = Picture { w: 8, h: 6, bytes: 900, shot: true };
 
+    #[test]
+    fn imported_text_fills_free_slots_in_source_order() {
+        let mut stash = Stash { most: Some(3), ..Default::default() };
+        stash.push(text("here"), 40, None);
+        let rows = [(10, "first"), (12, "first"), (15, "here"), (16, " "), (20, "second"), (30, "third"), (35, "password=fake123456")].map(|(at, t)| (at, t.to_owned())).to_vec();
+        assert_eq!(stash.import_text(rows.clone()), (1, 2));
+        assert_eq!(stash.import_text(rows), (1, 0));
+        assert_eq!(stash.items.iter().map(|i| (&i.kind, i.at)).collect::<Vec<_>>(), [(&text("here"), 40), (&text("first"), 10), (&text("second"), 20)]);
+    }
     #[test]
     fn moves_up_and_forgets() {
         let mut s = Stash::default();

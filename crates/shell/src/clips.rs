@@ -80,6 +80,29 @@ pub fn sweep(stash: &Stash) {
     });
 }
 
+pub fn import_ditto() -> std::io::Result<()> {
+    use crate::app::{CONFIG, STASH};
+    use std::io::{Error, ErrorKind};
+    if win::there() {
+        return Err(Error::other("Close Smooth before importing into this data folder"));
+    }
+    let rows: Vec<(i64, String)> = serde_json::from_reader(std::io::stdin().lock()).map_err(|_| Error::other("Invalid Ditto input"))?;
+    let read = rows.len();
+    let path = file(STASH);
+    let mut stash: Stash = match vault::read(&path) {
+        Ok(data) => serde_json::from_slice(&data).map_err(|_| Error::other("Cannot read the existing stash"))?,
+        Err(e) if e.kind() == ErrorKind::NotFound => Stash::default(),
+        Err(e) => return Err(e),
+    };
+    stash.most = Some(smooth_core::config::Config::load(&file(CONFIG)).feeds.remember);
+    let (secret, written) = stash.import_text(rows);
+    if written > 0 {
+        smooth_core::store::write_atomic(&path, &vault::seal(serde_json::to_vec(&stash)?))?;
+    }
+    println!("Read {read}, skipped as secret {secret}, written {written}");
+    Ok(())
+}
+
 fn quick_clip(ids: &[u64], k: VIRTUAL_KEY, ctrl: bool) -> Option<u64> {
     if ctrl && (VK_1.0..=VK_9.0).contains(&k.0) {
         ids.get(usize::from(k.0 - VK_1.0)).copied()
