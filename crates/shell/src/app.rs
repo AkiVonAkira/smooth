@@ -3428,7 +3428,7 @@ impl App {
             Answer::Nothing => u.looked = Some(util::local_now()),
             Answer::Silence => {
                 if asked {
-                    u.stage = Stage::Failed(tr("GitHub does not answer").into());
+                    u.stage = Stage::Failed(crate::fork::SILENT.into());
                 }
                 self.later(Tick::Update, 30 * 60_000);
             }

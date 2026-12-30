@@ -47,8 +47,8 @@ pub fn clean_beside(exe: &Path) {
 }
 
 pub fn look(link: &Link) {
-    if !crate::fork::UPDATES {
-        return link.send(Msg::Release(Answer::Nothing));
+    if crate::fork::OURS {
+        return crate::fork::look(link);
     }
     let link = link.clone();
     thread("update", move || {
@@ -68,7 +68,7 @@ pub fn fetch(link: &Link, r: Release, trial: bool) {
         link.send(Msg::Updated(done));
     });
 }
-fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
+pub(crate) fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
     let mut told = 0;
     let part = |n: usize| {
         let p = (n as u64 * 100 / r.size.max(1)).min(100);
@@ -77,7 +77,7 @@ fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
             link.send(Msg::Fetched(p as f32 / 100.0));
         }
     };
-    let b = web::fetch(&r.url, LARGEST as usize, part).map_err(|e| e.message())?;
+    let b = crate::fork::fetch(&r.url, LARGEST as usize, part).map_err(|e| e.message())?;
     if b.len() as u64 != r.size || sha256(&b) != r.sum {
         return Err(tr("What arrived is not what was published").into());
     }
@@ -118,7 +118,7 @@ fn make_room(old: &Path, time: Duration) {
     }
 }
 /// What a program answers to `--version`, if it does so within a moment.
-fn says(exe: &Path) -> Option<String> {
+pub(crate) fn says(exe: &Path) -> Option<String> {
     let mut p = Command::new(exe).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).spawn().ok()?;
     // Whoever looks for viruses wants to see a new program first, and may take a while.
     let end = wait(&mut p, Duration::from_secs(20));
