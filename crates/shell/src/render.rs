@@ -281,6 +281,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pin_drag = Some(d);
             What::Start
         }
+        "start-windows" => {
+            start_query(st, "terminal");
+            st.selected = st.results.iter().position(|h| matches!(h.act, Act::Window(_))).unwrap_or(0);
+            What::Start
+        }
         "start-units" | "start-currency" => {
             let q = if name == "start-currency" {
                 let now = os::util::now();
