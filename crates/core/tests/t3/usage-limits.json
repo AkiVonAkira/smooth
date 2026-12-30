@@ -1,0 +1,195 @@
+{
+ "readAt": "2026-12-30T00:49:12.221Z",
+ "cached": true,
+ "accounts": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001:cliproxy-hub.example:ada@one.example",
+   "driver": "claudeAgent",
+   "displayName": null,
+   "email": "ada@one.example",
+   "plan": "Claude Subscription",
+   "sourceLabel": "hub.example",
+   "limits": {
+    "checkedAt": "2026-12-30T00:48:15.332Z",
+    "windows": [
+     {
+      "id": "five_hour",
+      "kind": "session",
+      "label": "Session",
+      "usedPercent": 17,
+      "resetsAt": "2026-12-30T03:30:00.000Z",
+      "windowDurationMins": 300,
+      "remainingPercent": 83
+     },
+     {
+      "id": "seven_day",
+      "kind": "weekly",
+      "label": "Weekly",
+      "usedPercent": 24,
+      "resetsAt": "2027-01-02T23:00:00.000Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 76
+     },
+     {
+      "id": "seven_day_fable",
+      "kind": "weekly",
+      "label": "Fable",
+      "usedPercent": 0,
+      "resetsAt": "2027-01-02T23:00:00.000Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 100
+     }
+    ],
+    "resetCredits": {
+     "availableCount": 1,
+     "nextExpiresAt": "2027-03-09T07:59:00.000Z"
+    }
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000001:cliproxy-hub.example:ben@two.example:00000000-0000-4000-8000-000000000011",
+   "driver": "codex",
+   "displayName": null,
+   "email": "ben@two.example",
+   "plan": "ChatGPT Plus Subscription",
+   "sourceLabel": "hub.example",
+   "limits": {
+    "checkedAt": "2026-12-30T00:48:15.333Z",
+    "windows": [
+     {
+      "id": "primary",
+      "kind": "session",
+      "label": "Session",
+      "usedPercent": 100,
+      "resetsAt": "2026-12-30T02:04:55.000Z",
+      "windowDurationMins": 300,
+      "remainingPercent": 0
+     },
+     {
+      "id": "secondary",
+      "kind": "weekly",
+      "label": "Weekly",
+      "usedPercent": 61,
+      "resetsAt": "2027-01-04T23:33:52.000Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 39
+     }
+    ],
+    "resetCredits": {
+     "availableCount": 0
+    }
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000001:cliproxy-hub.example:ada@one.example:00000000-0000-4000-8000-000000000012",
+   "driver": "codex",
+   "displayName": null,
+   "email": "ada@one.example",
+   "plan": "ChatGPT Pro 100 Subscription",
+   "sourceLabel": "hub.example",
+   "limits": {
+    "checkedAt": "2026-12-30T00:48:15.333Z",
+    "windows": [
+     {
+      "id": "primary",
+      "kind": "weekly",
+      "label": "Weekly",
+      "usedPercent": 100,
+      "resetsAt": "2027-01-05T16:54:30.000Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 0
+     }
+    ],
+    "resetCredits": {
+     "availableCount": 0
+    }
+   }
+  }
+ ],
+ "quotaSources": [
+  {
+   "id": "hub-antigravity-quota",
+   "label": "hub Antigravity",
+   "checkedAt": "2026-12-30T00:48:15.319Z",
+   "accounts": [
+    {
+     "id": "antigravity-1.json",
+     "label": "cy@three.example",
+     "providerInstanceId": "antigravity",
+     "windows": [
+      {
+       "id": "gemini-5h",
+       "kind": "session",
+       "label": "Session",
+       "usedPercent": 80.69691956043243,
+       "resetsAt": "2026-12-30T03:34:47Z",
+       "remainingPercent": 19
+      },
+      {
+       "id": "gemini-weekly",
+       "kind": "weekly",
+       "label": "Weekly",
+       "usedPercent": 96.01425006985664,
+       "resetsAt": "2027-01-02T22:51:02Z",
+       "remainingPercent": 4
+      },
+      {
+       "id": "3p-5h",
+       "kind": "session",
+       "label": "Claude and GPT Session",
+       "usedPercent": 0,
+       "remainingPercent": 100
+      },
+      {
+       "id": "3p-weekly",
+       "kind": "weekly",
+       "label": "Claude and GPT Weekly",
+       "usedPercent": 0,
+       "remainingPercent": 100
+      }
+     ]
+    },
+    {
+     "id": "antigravity-2.json",
+     "label": "ben@two.example",
+     "providerInstanceId": "antigravity",
+     "windows": [
+      {
+       "id": "gemini-5h",
+       "kind": "session",
+       "label": "Session",
+       "usedPercent": 29.605454206466675,
+       "resetsAt": "2026-12-30T02:28:27Z",
+       "remainingPercent": 70
+      },
+      {
+       "id": "gemini-weekly",
+       "kind": "weekly",
+       "label": "Weekly",
+       "usedPercent": 54.93438243865967,
+       "resetsAt": "2027-01-05T07:59:52Z",
+       "remainingPercent": 45
+      },
+      {
+       "id": "3p-5h",
+       "kind": "session",
+       "label": "Claude and GPT Session",
+       "usedPercent": 0,
+       "remainingPercent": 100
+      },
+      {
+       "id": "3p-weekly",
+       "kind": "weekly",
+       "label": "Claude and GPT Weekly",
+       "usedPercent": 0,
+       "remainingPercent": 100
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "notices": [
+  "Antigravity: Could not read Antigravity limits. Refresh provider status to retry."
+ ]
+}

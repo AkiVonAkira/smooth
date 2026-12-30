@@ -1,0 +1,62 @@
+{
+ "plans": [
+  {
+   "driver": "antigravity",
+   "email": "cy@three.example",
+   "plan": "AI Pro",
+   "capacity": 1
+  },
+  {
+   "driver": "antigravity",
+   "email": "ben@two.example",
+   "plan": "AI Pro",
+   "capacity": 1
+  },
+  {
+   "driver": "claudeAgent",
+   "email": "ada@one.example",
+   "plan": "Max 5x",
+   "capacity": 5
+  },
+  {
+   "driver": "codex",
+   "email": "ada@one.example",
+   "plan": "Pro 100",
+   "capacity": 5
+  },
+  {
+   "driver": "codex",
+   "email": "Ben@Two.example",
+   "plan": "Plus",
+   "capacity": 1
+  }
+ ],
+ "promotions": [
+  {
+   "driver": "claudeAgent",
+   "label": "Holiday usage",
+   "multiplier": 2,
+   "endsAt": "2027-01-04T00:00:00Z"
+  },
+  {
+   "driver": "claudeAgent",
+   "label": "Over",
+   "multiplier": 2,
+   "endsAt": "2026-12-01T00:00:00Z"
+  },
+  {
+   "driver": "codex",
+   "label": "Later",
+   "multiplier": 2,
+   "startsAt": "2027-02-01T00:00:00Z",
+   "endsAt": "2027-03-01T00:00:00Z"
+  },
+  {
+   "driver": "codex",
+   "label": "Nothing",
+   "multiplier": 1,
+   "endsAt": "2027-03-01T00:00:00Z"
+  }
+ ],
+ "version": 1
+}

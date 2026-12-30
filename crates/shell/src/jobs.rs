@@ -566,6 +566,8 @@ pub struct Found {
     pub opencode: bool,
     /// What came of asking Claude Code and Codex.
     pub asked: [Outcome; 2],
+    /// All of them by service, for the panel.
+    pub pools: usage::pools::Board,
 }
 
 pub fn agents(link: &Link, by: Maker) {
@@ -582,13 +584,15 @@ pub fn agents(link: &Link, by: Maker) {
 /// Tells the limits, and asks the programs themselves if what they left is old and somebody would see the answer.
 pub fn limits(link: &Link, cfg: &Ai, by: Audience) {
     let (link, cfg) = (link.clone(), cfg.clone());
+    crate::t3limits::watch(by != Audience::Nobody);
     thread("limits", move || {
-        let Some((all, found)) = read_limits(&cfg) else { return };
+        let Some((mut all, mut found)) = read_limits(&cfg) else { return };
+        crate::t3limits::pool(&cfg, &mut all, &mut found);
         let seen = |id: &str| all.iter().find(|p| p.id == id).map(|p| p.seen);
         let asks = [(Who::Claude, cfg.claude && cfg.ask_claude, seen("claude")), (Who::Codex, cfg.codex && cfg.ask_codex, seen("codex"))];
         // Nobody waits for the answers.
         link.send(Msg::Limits(all, found));
-        let mut new = false;
+        let mut new = crate::t3limits::ask(&link, &cfg);
         for (who, wanted, seen) in asks {
             if wanted {
                 new |= ask::ask(who, seen, by);
@@ -641,6 +645,7 @@ fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
         copilot: os::copilot::root().is_some(),
         opencode: os::opencode::database().is_some(),
         asked: [Who::Claude, Who::Codex].map(|w| ask::known(w).1),
+        pools: Default::default(),
     };
     all.extend(t3);
     all.extend(orca.into_iter().flatten());

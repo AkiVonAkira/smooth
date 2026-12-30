@@ -1,0 +1,30 @@
+{
+ "theme": "dark",
+ "usageLimitSources": {
+  "hub": {
+   "kind": "cliproxy",
+   "label": "Hub",
+   "url": "https://hub.example/management.html",
+   "managementKey": "dummy-key-1",
+   "enabled": true
+  },
+  "hub-quota": {
+   "kind": "http",
+   "url": "https://Hub.example:443/fork/t3-quota?key=dummy-key-2",
+   "managementKey": ""
+  },
+  "off": {
+   "kind": "cliproxy",
+   "url": "https://off.example",
+   "managementKey": "dummy-key-3",
+   "enabled": false
+  },
+  "odd": {
+   "kind": "http",
+   "url": "file:///c:/limits.json",
+   "managementKey": "dummy-key-4",
+   "enabled": true
+  }
+ },
+ "providers": []
+}

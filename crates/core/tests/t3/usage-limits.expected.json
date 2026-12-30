@@ -1,0 +1,333 @@
+[
+ {
+  "driver": "claudeAgent",
+  "usable": 1,
+  "next": null,
+  "accounts": [
+   {
+    "email": "ada@one.example",
+    "plan": "Max 5x",
+    "left": 76
+   }
+  ],
+  "windows": [
+   {
+    "id": "five_hour",
+    "kind": "session",
+    "label": "Session",
+    "remaining": 83,
+    "used": 17,
+    "pace": "under",
+    "paceRemaining": 54,
+    "segments": [
+     {
+      "email": "ada@one.example",
+      "width": 83
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "ada@one.example",
+      "width": 17
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 17,
+     "at": 1798601400000,
+     "width": 17
+    }
+   },
+   {
+    "id": "seven_day",
+    "kind": "weekly",
+    "label": "Weekly",
+    "remaining": 76,
+    "used": 24,
+    "pace": "under",
+    "paceRemaining": 56,
+    "segments": [
+     {
+      "email": "ada@one.example",
+      "width": 76
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "ada@one.example",
+      "width": 24
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 24,
+     "at": 1798930800000,
+     "width": 24
+    }
+   },
+   {
+    "id": "seven_day_fable",
+    "kind": "weekly",
+    "label": "Fable",
+    "remaining": 100,
+    "used": 0,
+    "pace": "under",
+    "paceRemaining": 56,
+    "segments": [
+     {
+      "email": "ada@one.example",
+      "width": 100
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "ada@one.example",
+      "width": 0
+     }
+    ],
+    "unlimited": [],
+    "refill": null
+   }
+  ]
+ },
+ {
+  "driver": "codex",
+  "usable": 0,
+  "next": 1798596295000,
+  "accounts": [
+   {
+    "email": "ben@two.example",
+    "plan": "Plus",
+    "left": 0
+   },
+   {
+    "email": "ada@one.example",
+    "plan": "Pro 100",
+    "left": 0
+   }
+  ],
+  "windows": [
+   {
+    "id": "session",
+    "kind": "session",
+    "label": "Session",
+    "remaining": 0,
+    "used": 100,
+    "pace": "ahead",
+    "paceRemaining": 25,
+    "segments": [
+     {
+      "email": "ben@two.example",
+      "width": 0
+     },
+     {
+      "email": "ada@one.example",
+      "width": 0
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "ada@one.example",
+      "width": 83.333333
+     },
+     {
+      "email": "ben@two.example",
+      "width": 16.666667
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 17,
+     "at": 1798596295000,
+     "width": 17
+    }
+   },
+   {
+    "id": "weekly",
+    "kind": "weekly",
+    "label": "Weekly",
+    "remaining": 7,
+    "used": 94,
+    "pace": "ahead",
+    "paceRemaining": 94,
+    "segments": [
+     {
+      "email": "ben@two.example",
+      "width": 6.5
+     },
+     {
+      "email": "ada@one.example",
+      "width": 0
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "ada@one.example",
+      "width": 83.333333
+     },
+     {
+      "email": "ben@two.example",
+      "width": 10.166667
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 10,
+     "at": 1799105632000,
+     "width": 10
+    }
+   }
+  ]
+ },
+ {
+  "driver": "antigravity",
+  "usable": 2,
+  "next": null,
+  "accounts": [
+   {
+    "email": "ben@two.example",
+    "plan": "AI Pro",
+    "left": 45
+   },
+   {
+    "email": "cy@three.example",
+    "plan": "AI Pro",
+    "left": 4
+   }
+  ],
+  "windows": [
+   {
+    "id": "gemini-5h",
+    "kind": "session",
+    "label": "Session",
+    "remaining": 45,
+    "used": 55,
+    "pace": "on",
+    "paceRemaining": 44,
+    "segments": [
+     {
+      "email": "ben@two.example",
+      "width": 35
+     },
+     {
+      "email": "cy@three.example",
+      "width": 9.5
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "cy@three.example",
+      "width": 40.5
+     },
+     {
+      "email": "ben@two.example",
+      "width": 15
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 15,
+     "at": 1798597707000,
+     "width": 15
+    }
+   },
+   {
+    "id": "gemini-weekly",
+    "kind": "weekly",
+    "label": "Weekly",
+    "remaining": 25,
+    "used": 75,
+    "pace": "ahead",
+    "paceRemaining": 73,
+    "segments": [
+     {
+      "email": "ben@two.example",
+      "width": 22.5
+     },
+     {
+      "email": "cy@three.example",
+      "width": 2
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "cy@three.example",
+      "width": 48
+     },
+     {
+      "email": "ben@two.example",
+      "width": 27.5
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 48,
+     "at": 1798930262000,
+     "width": 48
+    }
+   },
+   {
+    "id": "3p-5h",
+    "kind": "session",
+    "label": "Claude and GPT Session",
+    "remaining": 100,
+    "used": 0,
+    "pace": null,
+    "paceRemaining": null,
+    "segments": [
+     {
+      "email": "ben@two.example",
+      "width": 50
+     },
+     {
+      "email": "cy@three.example",
+      "width": 50
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "ben@two.example",
+      "width": 0
+     },
+     {
+      "email": "cy@three.example",
+      "width": 0
+     }
+    ],
+    "unlimited": [],
+    "refill": null
+   },
+   {
+    "id": "3p-weekly",
+    "kind": "weekly",
+    "label": "Claude and GPT Weekly",
+    "remaining": 100,
+    "used": 0,
+    "pace": null,
+    "paceRemaining": null,
+    "segments": [
+     {
+      "email": "ben@two.example",
+      "width": 50
+     },
+     {
+      "email": "cy@three.example",
+      "width": 50
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "ben@two.example",
+      "width": 0
+     },
+     {
+      "email": "cy@three.example",
+      "width": 0
+     }
+    ],
+    "unlimited": [],
+    "refill": null
+   }
+  ]
+ }
+]

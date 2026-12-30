@@ -1072,6 +1072,7 @@ pub struct Ai {
     pub both: bool,
     pub count: Count,
     pub detail: Detail,
+    pub style: crate::usage::pools::Style,
     /// In the panel one card for each service, with its accounts in short lines.
     pub grouped: bool,
     pub warn: bool,
@@ -1325,6 +1326,7 @@ impl Default for Ai {
             both: false,
             count: Count::Left,
             detail: Detail::Rings,
+            style: Default::default(),
             grouped: false,
             warn: true,
             accounts: BTreeMap::new(),

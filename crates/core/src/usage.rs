@@ -6,6 +6,7 @@ use serde_json::Value;
 mod asked;
 mod money;
 mod orca;
+pub mod pools;
 mod saved;
 pub use asked::{claude_report, codex_report, Report};
 pub use money::Money;

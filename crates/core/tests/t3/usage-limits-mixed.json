@@ -1,0 +1,222 @@
+{
+ "readAt": "2026-12-30T00:49:12.221Z",
+ "cached": true,
+ "accounts": [
+  {
+   "id": "env:hub:claudeAgent:a@one.example",
+   "driver": "claudeAgent",
+   "displayName": null,
+   "email": "a@one.example",
+   "plan": "Claude Ultra Subscription",
+   "sourceLabel": "Hub",
+   "limits": {
+    "checkedAt": "2026-12-30T00:40:00.000Z",
+    "windows": [
+     {
+      "id": "five_hour",
+      "kind": "session",
+      "label": "Session",
+      "usedPercent": 33.3,
+      "resetsAt": "2026-12-30T02:00:00Z",
+      "windowDurationMins": 300,
+      "remainingPercent": 67
+     },
+     {
+      "id": "seven_day",
+      "kind": "weekly",
+      "label": "Weekly",
+      "usedPercent": 12.7,
+      "resetsAt": "2027-01-03T00:00:00Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 87
+     }
+    ]
+   }
+  },
+  {
+   "id": "env:hub:claudeAgent:b@two.example",
+   "driver": "claudeAgent",
+   "displayName": null,
+   "email": "b@two.example",
+   "plan": "Claude Pro Subscription",
+   "sourceLabel": "Hub",
+   "limits": {
+    "checkedAt": "2026-12-30T00:40:00.000Z",
+    "windows": [
+     {
+      "id": "five_hour",
+      "kind": "session",
+      "label": "Session",
+      "usedPercent": 40,
+      "resetsAt": "2026-12-30T04:00:00Z",
+      "windowDurationMins": 300,
+      "remainingPercent": 60
+     },
+     {
+      "id": "seven_day",
+      "kind": "weekly",
+      "label": "Weekly",
+      "usedPercent": 100,
+      "resetsAt": "2026-12-30T03:00:00Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 0
+     }
+    ]
+   }
+  },
+  {
+   "id": "env:hub:claudeAgent:c@three.example",
+   "driver": "claudeAgent",
+   "displayName": null,
+   "email": "c@three.example",
+   "plan": "Claude Max Subscription",
+   "sourceLabel": "Hub",
+   "limits": {
+    "checkedAt": "2026-12-30T00:40:00.000Z",
+    "windows": [
+     {
+      "id": "seven_day",
+      "kind": "weekly",
+      "label": "Weekly",
+      "usedPercent": 55.5,
+      "resetsAt": "2027-01-01T00:00:00Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 45
+     }
+    ]
+   }
+  },
+  {
+   "id": "env:hub:claudeAgent:d@four.example",
+   "driver": "claudeAgent",
+   "displayName": null,
+   "email": "d@four.example",
+   "sourceLabel": "Hub",
+   "limits": {
+    "checkedAt": "2026-12-30T00:40:00.000Z",
+    "windows": [
+     {
+      "id": "five_hour",
+      "kind": "session",
+      "label": "Session",
+      "usedPercent": 5,
+      "windowDurationMins": 300,
+      "remainingPercent": 95
+     },
+     {
+      "id": "seven_day",
+      "kind": "weekly",
+      "label": "Weekly",
+      "usedPercent": 91.2,
+      "resetsAt": "2026-12-29T00:00:00Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 9
+     }
+    ]
+   }
+  },
+  {
+   "id": "env:hub:codex:e@five.example",
+   "driver": "codex",
+   "displayName": null,
+   "email": "e@five.example",
+   "plan": "ChatGPT Pro 200 Subscription",
+   "sourceLabel": "Hub",
+   "limits": {
+    "checkedAt": "2026-12-30T00:40:00.000Z",
+    "windows": [
+     {
+      "id": "primary",
+      "kind": "weekly",
+      "label": "Weekly",
+      "usedPercent": 71.5,
+      "resetsAt": "2027-01-04T00:00:00Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 29
+     },
+     {
+      "id": "extra",
+      "kind": "weekly",
+      "label": "Extra",
+      "usedPercent": 20,
+      "resetsAt": "2027-01-02T00:00:00Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 80
+     }
+    ]
+   }
+  },
+  {
+   "id": "env:hub:codex:f@six.example",
+   "driver": "codex",
+   "displayName": null,
+   "email": "f@six.example",
+   "plan": "ChatGPT Plus Subscription",
+   "sourceLabel": "Hub",
+   "limits": {
+    "checkedAt": "2026-12-30T00:40:00.000Z",
+    "windows": [
+     {
+      "id": "primary",
+      "kind": "session",
+      "label": "Session",
+      "usedPercent": 62.4,
+      "resetsAt": "2026-12-30T01:30:00Z",
+      "windowDurationMins": 300,
+      "remainingPercent": 38
+     },
+     {
+      "id": "secondary",
+      "kind": "weekly",
+      "label": "Weekly",
+      "usedPercent": 44.4,
+      "resetsAt": "2027-01-01T12:00:00Z",
+      "windowDurationMins": 10080,
+      "remainingPercent": 56
+     }
+    ]
+   }
+  },
+  {
+   "id": "env:hub:cursor:g@seven.example",
+   "driver": "cursor",
+   "displayName": null,
+   "email": "g@seven.example",
+   "sourceLabel": "Hub",
+   "limits": {
+    "checkedAt": "2026-12-30T00:40:00.000Z",
+    "windows": [
+     {
+      "id": "apiPercentUsed",
+      "kind": "monthly",
+      "label": "Other Models",
+      "usedPercent": 10,
+      "resetsAt": "2027-01-10T00:00:00Z",
+      "windowDurationMins": 44640,
+      "remainingPercent": 90
+     },
+     {
+      "id": "totalPercentUsed",
+      "kind": "monthly",
+      "label": "Overall",
+      "usedPercent": 30,
+      "resetsAt": "2027-01-10T00:00:00Z",
+      "windowDurationMins": 44640,
+      "remainingPercent": 70
+     },
+     {
+      "id": "autoPercentUsed",
+      "kind": "monthly",
+      "label": "Cursor Models",
+      "usedPercent": 50,
+      "resetsAt": "2027-01-10T00:00:00Z",
+      "windowDurationMins": 44640,
+      "remainingPercent": 50
+     }
+    ]
+   }
+  }
+ ],
+ "quotaSources": [],
+ "notices": []
+}

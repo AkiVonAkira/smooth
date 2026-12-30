@@ -50,7 +50,12 @@ impl Drop for Job {
 
 /// Run a program with exactly these arguments, no shell in between, for no longer than `time`. `first` is said to it at once; without it there
 /// is nothing for it to read. `true` if it said all it had to.
-pub fn talk(exe: &Path, args: &[&str], dir: &Path, time: Duration, first: Option<&str>, mut hear: impl FnMut(&str) -> Next) -> Result<bool> {
+pub fn talk(exe: &Path, args: &[&str], dir: &Path, time: Duration, first: Option<&str>, hear: impl FnMut(&str) -> Next) -> Result<bool> {
+    talk_while(exe, args, dir, time, first, hear, || true)
+}
+/// The same for as long as somebody `wants` the answer: it is asked ten times a second.
+pub fn talk_while(exe: &Path, args: &[&str], dir: &Path, time: Duration, first: Option<&str>, mut hear: impl FnMut(&str) -> Next, wants: impl Fn() -> bool) -> Result<bool> {
+    const LOOK: Duration = Duration::from_millis(100);
     let until = Instant::now() + time;
     let left = || until.saturating_duration_since(Instant::now());
     let job = Job::new().map_err(Error::other)?;
@@ -77,17 +82,29 @@ pub fn talk(exe: &Path, args: &[&str], dir: &Path, time: Duration, first: Option
     let mut say = |t: &str| mouth.as_mut().is_some_and(|m| m.write_all(format!("{t}\n").as_bytes()).is_ok());
     let mut fine = first.is_none_or(&mut say);
     while fine {
-        match rx.recv_timeout(left()) {
+        if !wants() {
+            fine = false;
+            break;
+        }
+        match rx.recv_timeout(left().min(LOOK)) {
             Ok(line) => match hear(String::from_utf8_lossy(&line).trim()) {
                 Next::Listen => {}
                 Next::Say(t) => fine = say(&t),
                 Next::End => break,
             },
             Err(RecvTimeoutError::Disconnected) => {
-                fine = unsafe { WaitForSingleObject(HANDLE(p.as_raw_handle()), left().as_millis() as u32) }.0 == 0;
+                let ended = || unsafe { WaitForSingleObject(HANDLE(p.as_raw_handle()), left().min(LOOK).as_millis() as u32) }.0 == 0;
+                fine = loop {
+                    if ended() {
+                        break true;
+                    }
+                    if left().is_zero() || !wants() {
+                        break false;
+                    }
+                };
                 break;
             }
-            Err(RecvTimeoutError::Timeout) => fine = false,
+            Err(RecvTimeoutError::Timeout) => fine = !left().is_zero(),
         }
     }
     drop(job);

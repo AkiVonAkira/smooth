@@ -42,7 +42,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Gpu => (340.0, (PAD * 2.0 + 30.0 + 92.0 + CARD + st.stats.gpus.len().saturating_sub(1) as f32 * LINE + 34.0 + TOP as f32 * 38.0).min(max)),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
+            Island::Ai => (super::limits_pooled::width(st), (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -421,6 +421,9 @@ fn group_height(group: &[&Plan]) -> f32 {
     26.0 + HEAD + group.iter().map(|p| line + p.windows.len().div_ceil(2) as f32 * PAIR + NEXT).sum::<f32>() - NEXT
 }
 fn plans_height(st: &State) -> f32 {
+    if super::limits_pooled::on(st) {
+        return super::limits_pooled::height(st);
+    }
     // The scroll extent and the space reserved by size() must agree. A gap
     // belongs between cards, never after the last one.
     let now = utc(st);
@@ -752,6 +755,9 @@ pub fn body(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let mut a = ui.p.area();
     if *w == What::Widget(Island::Ai) {
+        if super::limits_pooled::on(st) {
+            return super::limits_pooled::body(ui);
+        }
         if st.cfg.ai.grouped {
             for g in groups(st) {
                 group(ui, a.cut_top(group_height(&g)), &g);
@@ -797,6 +803,7 @@ mod tests {
     #[test]
     fn limits_fit_the_last_warning_and_scroll_only_at_the_screen_edge() {
         let mut st = example();
+        st.cfg.ai.style = smooth_core::usage::pools::Style::Cards;
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let panel = What::Widget(Island::Ai);
         assert_eq!(size(&st, ctx, &panel).1, PAD * 2.0 + 34.0 + 210.0);
@@ -817,6 +824,7 @@ mod tests {
     fn accounts_of_one_service_share_a_card() {
         let mut st = example();
         st.cfg.ai.grouped = true;
+        st.cfg.ai.style = smooth_core::usage::pools::Style::Cards;
         let plan = |name: &str, maker: &str, n| Plan { id: name.into(), name: name.into(), maker: maker.into(), windows: vec![Window::default(); n], ..Default::default() };
         st.accounts = vec![plan("Claude", "Claude", 3), plan("Codex", "Codex", 2), plan("Claude work", "Claude", 2)];
         assert_eq!(groups(&st).iter().map(|g| (g[0].maker.as_str(), g.len(), named(g))).collect::<Vec<_>>(), [("Claude", 2, true), ("Codex", 1, false)]);

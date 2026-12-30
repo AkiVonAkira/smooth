@@ -1,0 +1,321 @@
+[
+ {
+  "driver": "claudeAgent",
+  "usable": 3,
+  "next": 1798599600000,
+  "accounts": [
+   {
+    "email": "a@one.example",
+    "plan": "Claude Ultra Subscription",
+    "left": 67
+   },
+   {
+    "email": "c@three.example",
+    "plan": "Claude Max Subscription",
+    "left": 45
+   },
+   {
+    "email": "d@four.example",
+    "plan": null,
+    "left": 9
+   },
+   {
+    "email": "b@two.example",
+    "plan": "Claude Pro Subscription",
+    "left": 0
+   }
+  ],
+  "windows": [
+   {
+    "id": "five_hour",
+    "kind": "session",
+    "label": "Session",
+    "remaining": 71,
+    "used": 29,
+    "pace": "under",
+    "paceRemaining": 24,
+    "segments": [
+     {
+      "email": "a@one.example",
+      "width": 49.62963
+     },
+     {
+      "email": "c@three.example",
+      "width": 18.518519
+     },
+     {
+      "email": "d@four.example",
+      "width": 3.518519
+     },
+     {
+      "email": "b@two.example",
+      "width": 0
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "a@one.example",
+      "width": 24.444444
+     },
+     {
+      "email": "b@two.example",
+      "width": 3.703704
+     },
+     {
+      "email": "d@four.example",
+      "width": 0.185185
+     },
+     {
+      "email": "c@three.example",
+      "width": 0
+     }
+    ],
+    "unlimited": [
+     "c@three.example"
+    ],
+    "refill": {
+     "percent": 25,
+     "at": 1798596000000,
+     "width": 25
+    }
+   },
+   {
+    "id": "seven_day",
+    "kind": "weekly",
+    "label": "Weekly",
+    "remaining": 73,
+    "used": 27,
+    "pace": "under",
+    "paceRemaining": 47,
+    "segments": [
+     {
+      "email": "a@one.example",
+      "width": 64.444444
+     },
+     {
+      "email": "c@three.example",
+      "width": 8.333333
+     },
+     {
+      "email": "d@four.example",
+      "width": 0.333333
+     },
+     {
+      "email": "b@two.example",
+      "width": 0
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "c@three.example",
+      "width": 10.185185
+     },
+     {
+      "email": "a@one.example",
+      "width": 9.62963
+     },
+     {
+      "email": "b@two.example",
+      "width": 3.703704
+     },
+     {
+      "email": "d@four.example",
+      "width": 3.37037
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 4,
+     "at": 1798599600000,
+     "width": 4
+    }
+   }
+  ]
+ },
+ {
+  "driver": "codex",
+  "usable": 2,
+  "next": null,
+  "accounts": [
+   {
+    "email": "f@six.example",
+    "plan": "ChatGPT Plus Subscription",
+    "left": 38
+   },
+   {
+    "email": "e@five.example",
+    "plan": "ChatGPT Pro 200 Subscription",
+    "left": 29
+   }
+  ],
+  "windows": [
+   {
+    "id": "session",
+    "kind": "session",
+    "label": "Session",
+    "remaining": 97,
+    "used": 3,
+    "pace": "under",
+    "paceRemaining": 14,
+    "segments": [
+     {
+      "email": "e@five.example",
+      "width": 95.238095
+     },
+     {
+      "email": "f@six.example",
+      "width": 1.809524
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "f@six.example",
+      "width": 2.952381
+     },
+     {
+      "email": "e@five.example",
+      "width": 0
+     }
+    ],
+    "unlimited": [
+     "e@five.example"
+    ],
+    "refill": {
+     "percent": 3,
+     "at": 1798594200000,
+     "width": 2.952381
+    }
+   },
+   {
+    "id": "weekly",
+    "kind": "weekly",
+    "label": "Weekly",
+    "remaining": 30,
+    "used": 70,
+    "pace": "ahead",
+    "paceRemaining": 69,
+    "segments": [
+     {
+      "email": "e@five.example",
+      "width": 27.619048
+     },
+     {
+      "email": "f@six.example",
+      "width": 2.666667
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "e@five.example",
+      "width": 67.619048
+     },
+     {
+      "email": "f@six.example",
+      "width": 2.095238
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 2,
+     "at": 1798804800000,
+     "width": 2
+    }
+   },
+   {
+    "id": "weekly:extra",
+    "kind": "weekly",
+    "label": "Extra",
+    "remaining": 80,
+    "used": 20,
+    "pace": "under",
+    "paceRemaining": 42,
+    "segments": [
+     {
+      "email": "e@five.example",
+      "width": 80
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "e@five.example",
+      "width": 20
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 20,
+     "at": 1798848000000,
+     "width": 20
+    }
+   }
+  ]
+ },
+ {
+  "driver": "cursor",
+  "usable": 1,
+  "next": null,
+  "accounts": [
+   {
+    "email": "g@seven.example",
+    "plan": null,
+    "left": 50
+   }
+  ],
+  "windows": [
+   {
+    "id": "autoPercentUsed",
+    "kind": "monthly",
+    "label": "Cursor Models",
+    "remaining": 50,
+    "used": 50,
+    "pace": "under",
+    "paceRemaining": 35,
+    "segments": [
+     {
+      "email": "g@seven.example",
+      "width": 50
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "g@seven.example",
+      "width": 50
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 50,
+     "at": 1799539200000,
+     "width": 50
+    }
+   },
+   {
+    "id": "apiPercentUsed",
+    "kind": "monthly",
+    "label": "Other Models",
+    "remaining": 90,
+    "used": 10,
+    "pace": "under",
+    "paceRemaining": 35,
+    "segments": [
+     {
+      "email": "g@seven.example",
+      "width": 90
+     }
+    ],
+    "usedSegments": [
+     {
+      "email": "g@seven.example",
+      "width": 10
+     }
+    ],
+    "unlimited": [],
+    "refill": {
+     "percent": 10,
+     "at": 1799539200000,
+     "width": 10
+    }
+   }
+  ]
+ }
+]

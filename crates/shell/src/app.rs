@@ -789,6 +789,7 @@ impl App {
     }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
+        crate::t3limits::watch(matches!(self.panel(), Some(What::Widget(Island::Ai) | What::Settings(Page::Ai))) || self.shows(|i| i == Island::Ai));
         self.media_keys();
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
