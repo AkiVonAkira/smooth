@@ -2,7 +2,7 @@
 use crate::vpn::{self, Vpn};
 use crate::{headset, hotspot, Post};
 pub use smooth_core::bluetooth::Bluetooth;
-use smooth_core::bluetooth::{devices, kind, Level, Paired};
+use smooth_core::bluetooth::{category, devices, kind, DeviceKind, Level, Paired};
 use smooth_core::hush::{out, Hush};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -456,7 +456,19 @@ fn paired() -> Vec<Bluetooth> {
     let all: Vec<Paired> = sorts().into_iter().flat_map(|(le, s)| ask(le, s).unwrap_or_default()).collect();
     let levels = if all.iter().any(|d| d.connected) { levels().unwrap_or_default() } else { vec![] };
     let sound: Vec<_> = headset::ends().iter().map(|e| (e.of, e.open)).collect();
-    devices(all, &levels, &sound)
+    let mut list = devices(all, &levels, &sound);
+    for d in &mut list {
+        if d.kind == DeviceKind::Other && d.container != 0 {
+            d.kind = container_kind(GUID::from_u128(d.container)).unwrap_or_default();
+        }
+    }
+    list
+}
+fn container_kind(id: GUID) -> Result<DeviceKind> {
+    const CATEGORY: &HSTRING = h!("System.Devices.CategoryIds");
+    let d = DeviceInformation::CreateFromIdAsyncWithKindAndAdditionalProperties(&format!("{{{id:?}}}").into(), &names(&[CATEGORY]), DeviceInformationKind::DeviceContainer)?.join()?;
+    let ids = d.Properties()?.Lookup(CATEGORY)?.cast::<windows::Foundation::IReferenceArray<HSTRING>>()?.Value()?;
+    Ok(category(ids.iter().map(ToString::to_string)))
 }
 /// What Windows knows about batteries hangs on the devices its drivers have made: of headsets, and of what has the battery
 /// service, which it reads by itself. Nothing is asked of the device.

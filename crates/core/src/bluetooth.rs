@@ -65,6 +65,20 @@ pub fn kind(class: Option<(u16, u16)>, appearance: Option<u16>) -> DeviceKind {
     }
 }
 
+pub fn category(ids: impl IntoIterator<Item = impl AsRef<str>>) -> DeviceKind {
+    let mut found = DeviceKind::Other;
+    for id in ids {
+        match id.as_ref() {
+            "Input.Keyboard" => return DeviceKind::Keyboard,
+            "Input.Mouse" if found == DeviceKind::Other => found = DeviceKind::Mouse,
+            "Input.Gaming" => found = DeviceKind::Gamepad,
+            "Audio.Headphone" | "Communication.Headset" | "Communication.Headset.Bluetooth" => found = DeviceKind::Headphones,
+            _ => {}
+        }
+    }
+    found
+}
+
 /// Every device once, those that are connected first. `sound` are the outputs and microphones that belong to one of them, and
 /// whether each is there right now.
 pub fn devices(paired: Vec<Paired>, levels: &[Level], sound: &[(u128, bool)]) -> Vec<Bluetooth> {
@@ -144,6 +158,16 @@ pub fn rings(devices: &[Bluetooth]) -> Vec<(&Bluetooth, u8)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_keyboard_can_also_report_a_mouse() {
+        assert_eq!(kind(None, Some(0)), DeviceKind::Other);
+        assert_eq!(category(["Input.Keyboard", "Input.Mouse"]), DeviceKind::Keyboard);
+        assert_eq!(category(["Input.Mouse", "Input.Keyboard"]), DeviceKind::Keyboard);
+        assert_eq!(category(["Input.Mouse"]), DeviceKind::Mouse);
+        assert_eq!(category(["Input.Gaming"]), DeviceKind::Gamepad);
+        assert_eq!(category(["Communication.Headset.Bluetooth"]), DeviceKind::Headphones);
+        assert_eq!(category(["Unknown"]), DeviceKind::Other);
+    }
     fn paired(name: &str, container: u128, low_energy: bool, connected: bool) -> Paired {
         Paired { name: name.into(), container, low_energy, connected, kind: DeviceKind::Other }
     }
