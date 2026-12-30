@@ -154,7 +154,8 @@ impl App {
             Ev::Touch(h, t, x, y) => self.touch(h, t, x, y),
             // Somebody else may use it as well.
             Ev::Keyboard(h, at) if self.keyboard == Some(h) => self.make_room(h, at),
-            Ev::Key(k) => self.key_down(k),
+            Ev::Key(k, true) if k == VK_RETURN.0 && matches!(self.shown.menu.as_ref().map(|m| &m.what), Some(What::Menu(Menu::Confirm(_)))) => {}
+            Ev::Key(k, _) => self.key_down(k),
             Ev::Char(c) => self.typed(c),
             Ev::Ime(ime) => self.ime(ime),
             _ => {}
@@ -1486,7 +1487,11 @@ impl App {
                 return;
             }
             VK_RETURN if self.focus.is_none() => {
-                if searching {
+                if let Some(What::Menu(Menu::Confirm(cmd))) = self.shown.menu.as_ref().map(|m| &m.what) {
+                    let act = cmd.command().2;
+                    self.close_menu();
+                    self.act(act, self.keyboard());
+                } else if searching && !menu {
                     let hit = self.st.results.get(self.st.selected).cloned();
                     if let Some(h) = hit {
                         self.chose(&h);

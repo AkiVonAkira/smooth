@@ -10,6 +10,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 
 | What a person sees | Where | Test |
 | --- | --- | --- |
+| Start asks before restarting, shutting down, signing out or emptying the Recycle Bin. Release Enter and press it again to confirm. | `crates/shell/src/search.rs`, `input.rs`, `win.rs` and `views/menu.rs` | `commands_ask_before_data_can_be_lost`, pictures `start-command` and `start-confirm` |
 | Start matches window titles and app names across monitors and virtual desktops. Enter switches to the selected window. | `crates/shell/src/app.rs` and `search.rs` | `windows_by_title_or_owner`, picture `start-windows` |
 | Start converts units and currencies. Enter copies the answer. ECB rates refresh daily and expire after seven days. Cups and gallons use US measures. | `crates/core/src/convert.rs`, `crates/shell/src/search.rs` and `search_sources.rs` | `unit_families`, `ecb_dates_and_retries`, `conversion_copies_the_displayed_result`, pictures `start-units` and `start-currency` |
 | Start finds T3 Code threads updated in the last two days by title, then project. Open one or copy its link. | `crates/platform/src/agents.rs` and `sources/t3.rs`, `crates/shell/src/search_sources.rs` | `title_before_project`, `thread_time` |

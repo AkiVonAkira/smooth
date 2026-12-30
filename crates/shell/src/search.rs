@@ -6,6 +6,17 @@ use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
 use smooth_platform::apps::App;
 
+impl Confirm {
+    pub fn command(self) -> (&'static str, char, Act) {
+        match self {
+            Self::Restart => ("Restart", g::RESTART, Act::Session(Session::Restart)),
+            Self::ShutDown => ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
+            Self::SignOut => ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
+            Self::EmptyBin => ("Empty Recycle Bin", g::DELETE, Act::EmptyRecycleBin),
+        }
+    }
+}
+
 /// Pages of Windows settings and tools people look for: the name, what they might type instead, separated by commas, and
 /// what to open. Without a colon in it that is a file in the folder of the system.
 const PAGES: &[(&str, &str, &str, char)] = &[
@@ -179,14 +190,19 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }
-    let commands: [(&'static str, char, Act); 18] = [
+    let confirm = |cmd: Confirm| {
+        let (name, glyph, _) = cmd.command();
+        (name, glyph, Act::Open(What::Menu(Menu::Confirm(cmd))))
+    };
+    let commands: [(&'static str, char, Act); 19] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
         ("Hibernate", g::HIBERNATE, Act::Session(Session::Hibernate)),
-        ("Restart", g::RESTART, Act::Session(Session::Restart)),
-        ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
-        ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
+        confirm(Confirm::Restart),
+        confirm(Confirm::ShutDown),
+        confirm(Confirm::SignOut),
+        confirm(Confirm::EmptyBin),
         ("Focus", g::FOCUS, Act::Focus),
         ("Stopwatch", g::TIMER, Act::Stopwatch),
         ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
@@ -204,7 +220,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             continue;
         }
         // Nobody wants the computer to restart because of a slip in "reset".
-        let found = |name: &str| if matches!(act, Act::Session(_)) { search::score_exact(q, name) } else { score(name) };
+        let found = |name: &str| if matches!(act, Act::Session(_) | Act::Open(What::Menu(Menu::Confirm(_)))) { search::score_exact(q, name) } else { score(name) };
         if let Some(s) = found(tr(name)).max(found(name)) {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
@@ -327,7 +343,18 @@ mod tests {
         for q in ["reset", "shot down", "sleap"] {
             assert!(!results(&st, q).iter().any(|h| matches!(h.act, Act::Session(_))), "{q}");
         }
-        assert!(matches!(results(&st, "restart")[0].act, Act::Session(Session::Restart)));
+        assert!(matches!(results(&st, "restart")[0].act, Act::Open(What::Menu(Menu::Confirm(Confirm::Restart)))));
+    }
+    #[test]
+    fn commands_ask_before_data_can_be_lost() {
+        let st = state();
+        for cmd in [Confirm::Restart, Confirm::ShutDown, Confirm::SignOut, Confirm::EmptyBin] {
+            let (name, _, action) = cmd.command();
+            assert!(matches!(results(&st,name)[0].act,Act::Open(What::Menu(Menu::Confirm(c))) if c==cmd));
+            assert!(matches!(action, Act::Session(Session::Restart | Session::ShutDown | Session::SignOut) | Act::EmptyRecycleBin));
+        }
+        assert!(matches!(results(&st, "lock")[0].act, Act::Session(Session::Lock)));
+        assert!(matches!(results(&st, "sleep")[0].act, Act::Session(Session::Sleep)));
     }
     #[test]
     fn the_wrong_layout_finds_the_same() {

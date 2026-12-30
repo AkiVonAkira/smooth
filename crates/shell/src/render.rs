@@ -281,6 +281,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pin_drag = Some(d);
             What::Start
         }
+        "start-command" => {
+            start_query(st, "empty recycle bin");
+            What::Start
+        }
+        "start-confirm" => What::Menu(Menu::Confirm(Confirm::EmptyBin)),
         "start-windows" => {
             start_query(st, "terminal");
             st.selected = st.results.iter().position(|h| matches!(h.act, Act::Window(_))).unwrap_or(0);

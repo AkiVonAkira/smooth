@@ -83,6 +83,7 @@ pub enum Menu {
     Letters,
     /// Asks first: many uninstallers do not.
     Uninstall(String),
+    Confirm(Confirm),
     File(String),
     Bar,
     /// The tools of Windows, as under Win+X.
@@ -202,6 +203,14 @@ pub enum Slide {
     Recent,
     Distance,
     Size,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Confirm {
+    Restart,
+    ShutDown,
+    SignOut,
+    EmptyBin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
