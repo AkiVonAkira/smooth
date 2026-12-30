@@ -575,12 +575,15 @@ fn is_link(word: &str) -> bool {
 }
 /// Something long with digits in it that nobody would call a word, or what says itself that it is one.
 fn is_key(word: &str) -> bool {
-    let says = ["sk-", "key=", "token=", "secret=", "password=", "apikey="].iter().any(|k| word.contains(k));
-    says || word.split(|c: char| !(c.is_ascii_alphanumeric() || "-_.+/=~".contains(c))).any(|run| run.len() >= 20 && run.contains(|c: char| c.is_ascii_digit()))
+    let says = ["key=", "token=", "secret=", "password="].iter().any(|k| word.contains(k));
+    let run = |rest: &str| rest.chars().take_while(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).count();
+    let begins = |(at, sk): (usize, &str)| !word[..at].ends_with(char::is_alphanumeric) && run(&word[at + sk.len()..]) >= 16;
+    says || word.match_indices("sk-").any(begins)
+        || word.split(|c: char| !(c.is_ascii_alphanumeric() || "-_.+/=~".contains(c))).any(|run| run.len() >= 20 && run.contains(|c: char| c.is_ascii_digit()))
 }
 /// An id that is no secret stays as it is, for the settings and the pools know it by that.
 fn safe_id(id: &str) -> String {
-    if id.starts_with("t3-") || scrub(id) == id {
+    if scrub(id) == id {
         id.into()
     } else {
         hidden(id)

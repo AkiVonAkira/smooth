@@ -484,12 +484,32 @@ fn addresses_links_and_keys_are_scrubbed_and_words_are_not() {
         ("Claude and GPT Session", "Claude and GPT Session"),
         ("GPT-5.6 v1.2 5h/7d hub.example: No.", "GPT-5.6 v1.2 5h/7d hub.example: No."),
         ("seven_day_oauth_applications", "seven_day_oauth_applications"),
+        ("disk-space risk-free Task-based task-based-on-everything-there-is sk-short", "disk-space risk-free Task-based task-based-on-everything-there-is sk-short"),
+        ("sk-abcdefghijklmnop (sk-ABCDEFGH_ijklmnop) key:sk-abcdefghijklmnop", "… (…) …"),
         ("", ""),
     ] {
         assert_eq!(scrub(text), clean);
         assert_eq!(scrub(clean), clean, "once is enough");
     }
-    assert_eq!((safe_id("seven_day"), safe_id("t3-0123456789abcdef")), ("seven_day".into(), "t3-0123456789abcdef".into()));
+}
+#[test]
+fn ids_are_scrubbed_whatever_they_begin_with() {
+    let now = at(SEEN);
+    for json in [SEEN, MIXED] {
+        let r = Report::read(json).unwrap();
+        for id in r.accounts.iter().flat_map(|a| a.caps.iter().map(|c| &c.id).chain([&a.id])) {
+            assert_eq!(safe_id(id), *id, "the settings know it by that");
+        }
+    }
+    let mut r = Report::read(SEEN).unwrap();
+    for bad in ["t3-user@host", "t3-https://hub.example.com/x", "t3-sk-abcdefghijklmnop"] {
+        let safe = safe_id(bad);
+        assert!(safe != bad && safe == safe_id(&safe), "{safe}");
+        r.accounts[0].id = bad.into();
+        r.accounts[0].caps[0].id = bad.into();
+        let text = Kept::new(now, &r, &told()).text();
+        assert!(!text.contains(bad) && text.matches(&safe).count() == 3, "{text}");
+    }
 }
 #[test]
 fn addresses_are_never_shown() {
