@@ -1169,12 +1169,12 @@ fn keys(l: &mut List) {
     let hint = if !cfg.feeds.clipboard {
         tr("Needs “Remember what I copy”, under Privacy")
     } else if !chord.trim().is_empty() && smooth_platform::keys::clips_chord(chord).is_none() {
-        tr("Use Ctrl, optional Shift and a letter, digit, ' or Space")
+        "⚠  Ctrl + [Shift +] A–Z, 0–9, ' / Space"
     } else {
-        tr("Leave blank to disable the extra shortcut")
+        "Ctrl + '   ·   Ctrl + Shift + V"
     };
-    l.field(tr("Clipboard shortcut"), hint, Field::ClipsChord, "Ctrl+'");
-    l.toggle(tr("Open near the caret"), tr("Clipboard shortcuts use the pointer if there is no caret"), cfg.general.clips_at_caret, |c| c.general.clips_at_caret ^= true);
+    l.field(tr("Clipboard shortcut"), hint, Field::ClipsChord, tr("Off"));
+    l.toggle(tr("Open near the caret"), tr("Use the pointer if there is no caret"), cfg.general.clips_at_caret, |c| c.general.clips_at_caret ^= true);
     if cfg.general.win_key {
         l.toggle("Win+S", tr("Opens this search. Switched off, that of Windows"), cfg.general.search_key, |c| c.general.search_key ^= true);
     }
