@@ -57,7 +57,7 @@ pub fn draw(ui: &mut Ui) {
     ui.right(&n, foot.cut_right(w), 11.5, 400, c.faint);
     // With something typed, the space belongs to the search.
     let space = (!st.peek && st.draft(Field::Clips).is_empty()).then(|| (tr("Space"), tr("Enlarge")));
-    for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy"))].into_iter().chain(space).chain([
+    for (key, what) in [("Enter", tr("Paste")), ("Ctrl + 1–9", tr("Paste")), ("Ctrl + Enter", tr("Only copy"))].into_iter().chain(space).chain([
         ("Ctrl + P", tr("Keep")),
         ("Del", tr("Delete")),
         ("Esc", if st.peek { tr("Back") } else { tr("Close") }),
