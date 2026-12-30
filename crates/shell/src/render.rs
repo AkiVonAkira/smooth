@@ -69,7 +69,7 @@ pub fn run(args: &[String]) -> Result<()> {
             st.contrast = Some(Contrast { window, text, highlight, highlight_text, link });
         }
         st.colour(st.pal.dark, st.accent);
-        if !st.cfg.status.names_keyboard(&[1, 2]) {
+        if !st.cfg.watches_keyboard(|| vec![1, 2]) {
             st.keyboard = Default::default();
         }
         gfx.shared.set_family(&st.cfg.look.font);

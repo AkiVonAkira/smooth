@@ -1,4 +1,6 @@
 //! Everything the interface can show, and everything it can ask for.
+mod screens;
+
 use crate::ui::Badge;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Maker, Phase};
@@ -201,6 +203,7 @@ pub enum Slide {
     IconSize,
     Growth,
     Recent,
+    RecentOn(isize),
     Distance,
     Size,
 }
@@ -1313,7 +1316,7 @@ impl State {
         all
     }
     /// The apps of one screen.
-    pub fn apps_on(&self, monitor: isize) -> Vec<Task> {
+    fn apps_beside_recent(&self, monitor: isize) -> Vec<Task> {
         // As it would be if the one on the pointer were let go now.
         let pins = match &self.app_drag {
             Some(AppDrag { id, from, to: Some(to), .. }) => self.pins_moved(monitor, id, *from, *to),

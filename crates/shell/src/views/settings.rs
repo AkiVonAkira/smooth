@@ -4,6 +4,7 @@ use super::welcome::mark;
 use crate::ask::{Outcome, Who};
 mod batteries;
 mod limits;
+mod screens;
 
 use crate::state::*;
 use crate::ui::*;
@@ -732,6 +733,7 @@ fn islands(l: &mut List) {
             let sub = if here { l.room(i) } else { "" };
             l.switch(island_name(i), sub, on, act);
         }
+        screens::show(l, &key);
         return;
     }
     l.section(tr("On the bar"));
@@ -870,7 +872,7 @@ fn islands(l: &mut List) {
         tr("Automatic: when there is more than one"),
         picks!(cfg.status.keyboard, status.keyboard; tr("Automatic") => Shows::Auto, tr("Always") => Shows::Always, tr("Never") => Shows::Never),
     );
-    if cfg.status.keyboard != Shows::Never {
+    if cfg.pill.changes || cfg.status.keyboard != Shows::Never {
         l.toggle(tr("Name it in the pill"), tr("For a moment, when the language changes"), cfg.status.keyboard_pill, |c| c.status.keyboard_pill ^= true);
     }
     pill(l);
@@ -911,7 +913,7 @@ fn pill(l: &mut List) {
     if st.bright.is_some() {
         l.toggle(tr("Brightness"), tr("The pill shows it instead of the Windows bubble"), cfg.pill.brightness, |c| c.pill.brightness ^= true);
     }
-    l.toggle(tr("Small changes"), tr("Caps Lock, Num Lock and another sound output show for a moment"), cfg.pill.changes, |c| c.pill.changes ^= true);
+    l.toggle(tr("Small changes"), screens::small_changes(), cfg.pill.changes, |c| c.pill.changes ^= true);
 }
 
 fn apps(l: &mut List) {

@@ -3,7 +3,7 @@ use smooth_core::peripherals::rings;
 
 type Chunk<'c> = &'c dyn Fn(&mut Flow, &str, String, Option<String>, Act, &mut dyn FnMut(&mut Flow));
 
-pub fn show(f: &mut Flow, st: &State, chunk: Chunk) {
+pub fn show(f: &mut Flow, st: &State, ctx: Ctx, chunk: Chunk) {
     let c = f.c;
     let rings = if st.cfg.status.devices { rings(&st.net.devices, &st.peripherals) } else { vec![] };
     if rings.is_empty() {
@@ -11,7 +11,7 @@ pub fn show(f: &mut Flow, st: &State, chunk: Chunk) {
     }
     let words: Vec<_> = rings.iter().map(|d| format!("{} {}", d.name, d.says())).collect();
     chunk(f, tr("Batteries of devices"), words.join(comma()), Some(words.join(" · ")), Act::Toggle(What::Quick(Quick::Bluetooth)), &mut |f| {
-        let numbers = st.cfg.status.device_percent;
+        let numbers = st.device_percent_on(ctx.monitor);
         for (n, d) in rings.iter().enumerate() {
             f.gap(match n {
                 0 => 0.0,

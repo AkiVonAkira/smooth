@@ -1,4 +1,6 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
+mod screens;
+
 use crate::agents::Maker;
 use crate::color::Color;
 use crate::feeds::Town;
@@ -572,6 +574,12 @@ pub struct OnScreen {
     pub hide: Option<Hide>,
     /// Islands that are left out there.
     pub without: Vec<Island>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_percent: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub battery_percent: Option<Percentage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent: Option<u8>,
 }
 
 impl Bar {
@@ -765,6 +773,7 @@ impl Bar {
         for s in self.screens.values_mut() {
             // The pill is what comes out when the rest of the bar is hidden.
             s.without.retain(|i| *i != Island::Pill);
+            s.recent = s.recent.map(|n| n.min(Bar::RECENT_MAX));
         }
         self.screens.retain(|_, s| *s != OnScreen::default());
         for pins in self.screen_pins.values_mut() {
