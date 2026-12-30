@@ -40,11 +40,16 @@ try {
     ORDER BY ${order.join(", ")}
     LIMIT ?
   `);
-  for (const { at, data } of rows.iterate(limit)) {
-    const row = JSON.stringify(clip(at, data));
-    bytes += Buffer.byteLength(row) + 1;
-    if (bytes > 12 * 1024 * 1024) throw new Error("Ditto input exceeds 12 MiB");
+  const seen = new Set<string>();
+  for (const { at, data } of rows.iterate(limit * 4)) {
+    const item = clip(at, data);
+    if (item && seen.has(item[1])) continue;
+    const row = JSON.stringify(item);
+    const size = Buffer.byteLength(row) + 1;
+    if (bytes + size > 12 * 1024 * 1024) continue;
+    bytes += size;
     clips.push(row);
+    if (item && seen.add(item[1]).size >= limit * 2) break;
   }
 } finally {
   db.close();

@@ -56,7 +56,27 @@ test("old_ditto_skips_bad_rows", () => {
   db.close();
   const result = Bun.spawnSync([process.execPath, "scripts/import-ditto.ts", source, exe], { env: env() });
   expect(result.exitCode).toBe(0);
-  expect(result.stdout.toString()).toContain("Read 10, skipped as secret 0, skipped invalid 4, written 3");
+  expect(result.stdout.toString()).toContain("Read 7, skipped as secret 0, skipped invalid 4, written 3");
   expect(items().map((i: { at: number }) => i.at)).toEqual([0, 5, 6]);
   expect(items()[1].kind.Text).toBe("last");
+});
+
+test("import_fills_past_duplicates_and_stops_at_the_byte_budget", () => {
+  const source = join(home, "fixture.db");
+  const db = new Database(source, { create: true });
+  db.run("CREATE TABLE Main (lID INTEGER, lDate INTEGER, bIsGroup INTEGER, clipOrder REAL)");
+  db.run("CREATE TABLE Data (lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB)");
+  const rows = [...Array(10).fill("same"), ...Array.from({ length: 10 }, (_, i) => `older ${i}`), "x".repeat(1_400_000)];
+  rows.forEach((value, i) => {
+    db.run("INSERT INTO Main VALUES (?, ?, 0, ?)", [i, 1000 - i, 100 - i]);
+    db.run("INSERT INTO Data VALUES (?, 'CF_UNICODETEXT', ?)", [i, Buffer.from(value, "utf16le")]);
+  });
+  for (let i = 0; i < 9; i++) {
+    db.run("INSERT INTO Main VALUES (?, ?, 0, ?)", [100 + i, 2000 - i, 200 - i]);
+    db.run("INSERT INTO Data VALUES (?, 'CF_UNICODETEXT', ?)", [100 + i, Buffer.from("y".repeat(1_400_000), "utf16le")]);
+  }
+  db.close();
+  const result = Bun.spawnSync([process.execPath, "scripts/import-ditto.ts", source, exe], { env: env() });
+  expect(result.exitCode).toBe(0);
+  expect(items().length).toBe(10);
 });
