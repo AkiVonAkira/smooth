@@ -89,6 +89,7 @@ pub enum Tick {
     Passing,
     /// Put what was chosen where the user was writing.
     Paste,
+    RestoreClipboard,
     /// The picture of a screenshot reaches the pill.
     Land,
     /// Does a banner that was put away have to come back?
@@ -380,6 +381,7 @@ pub struct App {
     pub recent: Vec<isize>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
+    pub restore_clipboard: Option<os::clipboard::Temporary>,
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
     /// The Start menu of Windows; see `start`.
@@ -551,6 +553,7 @@ impl App {
             switch_all: vec![],
             recent: vec![],
             pasting: None,
+            restore_clipboard: None,
             flight: None,
             shots: Default::default(),
             theirs: Default::default(),
@@ -978,6 +981,7 @@ impl App {
                 self.dirty |= topic::PILL | topic::NOTES;
             }
             Tick::Paste => self.go_on_pasting(),
+            Tick::RestoreClipboard => self.restore_after_paste(),
             Tick::Land => self.land(),
             Tick::Banner => {
                 if self.banner.missed() {

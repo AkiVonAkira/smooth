@@ -26,6 +26,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 /// On its way to where the user was writing.
 pub struct Pasting {
     what: Option<StashKind>,
+    emoji: Option<String>,
     to: isize,
     since: Instant,
     /// Since when that window has the keyboard.
@@ -363,7 +364,14 @@ impl App {
         if remember {
             self.keep(k.clone());
         }
-        self.pasting = Some(Pasting { what: Some(k), to, since: Instant::now(), there: None });
+        let (what, emoji) = match k {
+            StashKind::Text(s) if !remember => {
+                wins::activate(to);
+                (None, Some(s))
+            }
+            other => (Some(other), None),
+        };
+        self.pasting = Some(Pasting { what, emoji, to, since: Instant::now(), there: None });
         self.later(Tick::Paste, 0);
     }
     /// The next step on the way. It waits for the keys that chose it to be released: an Enter that is
@@ -377,21 +385,43 @@ impl App {
             wins::activate(p.to);
         }
         if p.since.elapsed() > Duration::from_secs(3) || !wins::exists(p.to) {
+            if let Some(symbol) = p.emoji {
+                return self.copy_kind(StashKind::Text(symbol), false);
+            }
             return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
         }
         if wins::foreground() != p.to {
             p.there = None;
-        } else if keys::pasting_by_hand() {
+        } else if p.emoji.is_none() && keys::pasting_by_hand() {
             // The user was quicker. It is on the clipboard already, so pressing it again would paste it twice.
             return;
         } else if !keys::busy() {
             // The window needs a moment to give the keyboard to the field that had it.
             if p.there.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(30) {
+                if let Some(symbol) = p.emoji {
+                    self.restore_after_paste();
+                    if self.restore_clipboard.is_some() {
+                        return;
+                    }
+                    let Some(saved) = clipboard::Temporary::replace(self.link_host(), symbol) else { return self.say("Clipboard unavailable", "The previous item could not be saved") };
+                    self.restore_clipboard = Some(saved);
+                    self.later(Tick::RestoreClipboard, 400);
+                }
                 return keys::paste();
             }
         }
         self.pasting = Some(p);
         self.after(Tick::Paste, 12);
+    }
+
+    pub fn restore_after_paste(&mut self) {
+        if let Some(saved) = self.restore_clipboard.as_ref() {
+            if saved.restore(self.link_host()) {
+                self.restore_clipboard = None;
+            } else {
+                self.later(Tick::RestoreClipboard, 100);
+            }
+        }
     }
 
     // A screenshot on offer.
