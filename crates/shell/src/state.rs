@@ -422,8 +422,27 @@ pub enum IconRef {
     File(String),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Tier {
+    Fallback,
+    SourceContains,
+    SettingOther,
+    AppOther,
+    Window,
+    SourcePrefix,
+    ActionPrefix,
+    AppPrefix,
+    SourceExact,
+    SettingExact,
+    CommandExact,
+    AppExact,
+    Answer,
+    Shortcut,
+}
+
 #[derive(Clone)]
 pub struct Hit {
+    pub tier: Tier,
     pub title: String,
     pub sub: String,
     pub icon: IconRef,

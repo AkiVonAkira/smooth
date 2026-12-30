@@ -289,6 +289,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             start_query(st, "clip harbour");
             What::Start
         }
+        "start-code" => {
+            crate::search_sources::demo_code(st);
+            start_query(st, "code");
+            What::Start
+        }
         "start-emoji" => {
             start_query(st, ":fire");
             What::Start

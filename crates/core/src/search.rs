@@ -105,10 +105,20 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
 pub fn score_exact(query: &str, name: &str) -> Option<i32> {
     rank(query, name, false)
 }
+fn word_start(name: &[char], i: usize) -> bool {
+    i == 0 || !name[i - 1].is_alphanumeric() || (name[i].is_uppercase() && name[i - 1].is_lowercase()) || (name[i].is_ascii_digit() && !name[i - 1].is_ascii_digit())
+}
+
+pub fn at_word_start(query: &str, name: &str) -> bool {
+    let name = letters(name);
+    let q: Vec<_> = query.chars().collect();
+    !q.is_empty() && name.windows(q.len()).enumerate().any(|(i, part)| word_start(&name, i) && part.iter().copied().map(fold).eq(q.iter().copied()))
+}
+
 fn rank(query: &str, name: &str, slips: bool) -> Option<i32> {
     let name = letters(name);
     let low: Vec<char> = name.iter().map(|&c| fold(c)).collect();
-    let start = |i: usize| i == 0 || !low[i - 1].is_alphanumeric() || (name[i].is_uppercase() && name[i - 1].is_lowercase()) || (low[i].is_ascii_digit() && !low[i - 1].is_ascii_digit());
+    let start = |i: usize| word_start(&name, i);
     let mut total = 0;
     let mut any = false;
     for word in query.split_whitespace() {

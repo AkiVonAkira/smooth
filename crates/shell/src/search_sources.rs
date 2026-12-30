@@ -1,6 +1,6 @@
 use crate::{
     jobs::{Link, Msg},
-    state::{Act, Hit, IconRef, State},
+    state::{Act, Hit, IconRef, State, Tier},
     ui::g,
 };
 use smooth_core::{
@@ -43,7 +43,7 @@ impl Item {
         };
         Self { key: plain(&title), title, target, project_key }
     }
-    fn hit(&self, st: &State, score: i32) -> Hit {
+    fn hit(&self, st: &State, (tier, score): (Tier, i32)) -> Hit {
         let (kind, sub, icon, act, more) = match &self.target {
             Target::Thread { project, updated, link } => {
                 ("T3 Code", format!("{project} · {}", crate::views::home::ago(st, *updated)), g::LINK, Act::Url(link.clone()), vec![(g::COPY, "Copy link", Act::Copy(link.clone()))])
@@ -74,7 +74,7 @@ impl Item {
                 ("Obsidian", sub, g::EDIT, Act::Url(uri), vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(n.path.to_string_lossy().into_owned()))])
             }
         };
-        Hit { title: self.title.clone(), sub, icon: IconRef::Glyph(icon), kind, act, more, score }
+        Hit { tier, title: self.title.clone(), sub, icon: IconRef::Glyph(icon), kind, act, more, score }
     }
 }
 
@@ -170,15 +170,15 @@ pub fn refresh(link: &Link, cfg: &SearchCfg, old: &mut Index) {
     });
 }
 
-fn score(q: &str, key: &str) -> Option<i32> {
+fn score(q: &str, key: &str) -> Option<(Tier, i32)> {
     if key == q {
-        Some(490)
+        Some((Tier::SourceExact, 1000))
     } else if key.starts_with(q) {
-        Some(480)
+        Some((Tier::SourcePrefix, 990))
     } else if key.contains(q) {
-        Some(470)
+        Some((Tier::SourceContains, 980))
     } else if q.split_whitespace().all(|w| key.contains(w)) {
-        Some(460)
+        Some((Tier::SourceContains, 970))
     } else {
         None
     }
@@ -195,11 +195,11 @@ pub fn append(st: &State, q: &str, out: &mut Vec<Hit>) {
         let mut matches: Vec<_> = items
             .iter()
             .filter_map(|item| {
-                let s = score(&q, &item.key).or_else(|| score(&q, item.project_key.as_deref()?).map(|s| s - 50))?;
+                let s = score(&q, &item.key).or_else(|| score(&q, item.project_key.as_deref()?).map(|(_, s)| (Tier::SourceContains, s - 50)))?;
                 Some((s, item))
             })
             .collect();
-        matches.sort_by_key(|(s, i)| (-s, i.title.len()));
+        matches.sort_by_key(|(s, i)| (std::cmp::Reverse(*s), i.title.len()));
         out.extend(matches.into_iter().take(crate::views::start::ROWS).map(|(s, i)| i.hit(st, s)));
     };
     if cfg.t3 {
@@ -213,8 +213,9 @@ pub fn append(st: &State, q: &str, out: &mut Vec<Hit>) {
     }
     if cfg.steam {
         for (key, app) in &st.steam_games.entries {
-            let Some(score) = score(&q, key) else { continue };
+            let Some((tier, score)) = score(&q, key) else { continue };
             let mut h = crate::search::app_hit(st, app, score);
+            h.tier = tier;
             h.sub = "Steam".into();
             out.push(h);
         }
@@ -229,4 +230,14 @@ pub fn demo(st: &mut State) {
         Arc::from([Item::new("Orbit notes".into(), Target::Note(obsidian::Note { root: PathBuf::from(r"C:\Blue Sky"), path: PathBuf::from(r"C:\Blue Sky\Plans\Orbit notes.md") }))]),
     ));
     st.steam_games = Games::new(&[], vec![App { name: "Orbit Racers".into(), id: "steam://rungameid/80000001".into(), place: r"C:\Games\Orbit Racers".into(), ..Default::default() }]);
+}
+
+pub fn demo_code(st: &mut State) {
+    st.apps = ["VS Code", "T3 Code"].map(|name| App { id: name.into(), name: name.into(), ..Default::default() }).into();
+    st.wins.clear();
+    st.owner.clear();
+    for hwnd in 1..=5 {
+        st.wins.push(smooth_platform::wins::Win { hwnd, title: format!("Editor {hwnd} · VS Code"), aumid: "VS Code".into(), exe: String::new(), pid: 1, minimized: false, monitor: 1 });
+    }
+    st.sources.notes = Some((Instant::now(), Arc::from([Item::new("code".into(), Target::Note(obsidian::Note { root: "C:/Sample".into(), path: "C:/Sample/code.md".into() }))])));
 }

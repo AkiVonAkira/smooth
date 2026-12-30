@@ -79,7 +79,31 @@ pub fn tool(name: &str) -> Option<(char, &'static str, Act)> {
 }
 
 fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
-    Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score }
+    Hit { tier: Tier::Answer, title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score }
+}
+
+impl Hit {
+    fn ranked(mut self, tier: Tier) -> Self {
+        self.tier = tier;
+        self
+    }
+}
+
+fn action_tier(q: &str, name: &'static str, exact: Tier) -> Tier {
+    [name, tr(name)]
+        .map(|n| {
+            let n = search::plain(n);
+            if n == q {
+                exact
+            } else if n.starts_with(q) {
+                Tier::ActionPrefix
+            } else {
+                Tier::SettingOther
+            }
+        })
+        .into_iter()
+        .max()
+        .unwrap()
 }
 
 pub(crate) fn app_hit(st: &State, app: &App, score: i32) -> Hit {
@@ -144,6 +168,7 @@ pub fn pins_changed(st: &mut State) {
 pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
+    h.tier = Tier::Fallback;
     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
     h
 }
@@ -218,11 +243,10 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(s) = quickadd::timer(q) {
         v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
     }
-    let previous = v.len();
+    let key = search::plain(q);
     crate::search_sources::append(st, q, &mut v);
     if let Some((name, url)) = search::shortcut(q) {
-        let rank = if v.len() > previous { 400 } else { 950 };
-        v.push(hit(&pair(name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), rank));
+        v.push(hit(&pair(name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950).ranked(Tier::Shortcut));
     }
     let other = search::other_layout(q);
     // Typed in the other layout by mistake. What was typed right comes first.
@@ -234,7 +258,14 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
-            v.push(app_hit(st, a, s + known + habit(&a.id)));
+            let tier = if search::plain(&a.name) == key {
+                Tier::AppExact
+            } else if search::at_word_start(&key, &a.name) {
+                Tier::AppPrefix
+            } else {
+                Tier::AppOther
+            };
+            v.push(app_hit(st, a, s + known + habit(&a.id)).ranked(tier));
         }
     }
     let confirm = |cmd: Confirm| {
@@ -269,7 +300,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         // Nobody wants the computer to restart because of a slip in "reset".
         let found = |name: &str| if matches!(act, Act::Session(_) | Act::Open(What::Menu(Menu::Confirm(_)))) { search::score_exact(q, name) } else { score(name) };
         if let Some(s) = found(tr(name)).max(found(name)) {
-            v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
+            v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30).ranked(action_tier(&key, name, Tier::CommandExact)));
         }
     }
     // "Windows recovery" is the page "Recovery", while "Windows Update" has it in its name.
@@ -289,21 +320,21 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             continue;
         }
         let (sub, kind, to) = if tool { (*url, tr("App"), smooth_platform::util::system(url)) } else { (tr("Windows settings"), tr("Settings"), url.to_string()) };
-        v.push(hit(tr(name), sub, IconRef::Glyph(*glyph), kind, Act::Url(to), s - 45 + habit(url)));
+        v.push(hit(tr(name), sub, IconRef::Glyph(*glyph), kind, Act::Url(to), s - 45 + habit(url)).ranked(action_tier(&key, name, Tier::SettingExact)));
     }
     for w in &st.wins {
         let id = st.owner.get(&w.hwnd).unwrap_or(&w.aumid);
         let app = st.app_name(id);
         let partial = |text: &str| search::score_exact(q, text).max(mistaken(text)).filter(|s| *s > 100);
         if let Some(s) = partial(&w.title).max(partial(&app)) {
-            v.push(hit(&w.title, &app, IconRef::App(id.clone()), tr("Open window"), Act::Window(w.hwnd), (s - 70).min(930)));
+            v.push(hit(&w.title, &app, IconRef::App(id.clone()), tr("Open window"), Act::Window(w.hwnd), (s - 70).min(930)).ranked(Tier::Window));
         }
     }
     if let Some(u) = search::as_url(q) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
     let (name, url) = st.cfg.search.web(q);
-    v.push(hit(q, &tr("Search with {}").replace("{}", name), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 40));
+    v.push(hit(q, &tr("Search with {}").replace("{}", name), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 40).ranked(Tier::Fallback));
     sort(&mut v);
     v
 }
@@ -317,7 +348,7 @@ pub fn habit(h: &Hit) -> Option<&str> {
     }
 }
 pub fn sort(v: &mut [Hit]) {
-    v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
+    v.sort_by(|a, b| b.tier.cmp(&a.tier).then(b.score.cmp(&a.score)).then(a.title.len().cmp(&b.title.len())));
 }
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
