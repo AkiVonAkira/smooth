@@ -303,7 +303,7 @@ impl Stash {
         if images.clone().count() >= Self::pictures(self.most.unwrap_or(Self::OTHERS)) {
             return Err(PictureSkip::Count);
         }
-        Self::PICTURE_BYTES.checked_sub(images.map(StashItem::weight).sum()).ok_or(PictureSkip::Size)
+        Self::PICTURE_BYTES.checked_sub(images.map(StashItem::weight).sum()).filter(|&bytes| bytes > 0).ok_or(PictureSkip::Size)
     }
 
     pub fn import_picture(&mut self, kind: StashKind, at: i64, picture: Picture) -> Result<(), PictureSkip> {
@@ -466,12 +466,15 @@ mod tests {
     #[test]
     fn imported_pictures_respect_both_limits() {
         let mut stash = Stash { most: Some(5), ..Default::default() };
+        stash.push(image(0), 11, Some(Picture { bytes: Stash::PICTURE_BYTES, ..SHOT }));
+        assert_eq!(stash.picture_room(), Err(PictureSkip::Size));
+        stash.items[0].pinned = true;
         stash.push(image(1), 10, Some(SHOT));
         assert_eq!(stash.import_picture(image(1), 9, SHOT), Err(PictureSkip::Duplicate));
         assert_eq!(stash.import_picture(image(2), 8, Picture { bytes: Stash::PICTURE_BYTES, ..SHOT }), Err(PictureSkip::Size));
         assert_eq!(stash.import_picture(image(3), 7, SHOT), Ok(()));
         assert_eq!(stash.import_picture(image(4), 6, SHOT), Err(PictureSkip::Count));
-        assert_eq!(stash.items.iter().map(|i| i.at).collect::<Vec<_>>(), [10, 7]);
+        assert_eq!(stash.items.iter().map(|i| i.at).collect::<Vec<_>>(), [10, 11, 7]);
     }
 
     #[test]
