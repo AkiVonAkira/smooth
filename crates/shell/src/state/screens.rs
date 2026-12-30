@@ -29,6 +29,7 @@ impl State {
             }
             self.orders.insert(key.to_owned(), order);
         }
+        self.orders.extend(old);
     }
     pub fn save_order(&mut self, monitor: isize, order: Vec<String>, added: &[String]) -> Vec<String> {
         let pins = order.iter().filter(|p| added.contains(p) || self.pins_on(monitor).contains(p)).cloned().collect();
@@ -230,6 +231,18 @@ mod tests {
         assert_eq!(pins, ["z"]);
         refresh(&mut st);
         assert_eq!(shown(&st), ["wz", "x", "xz"]);
+    }
+    #[test]
+    fn a_reconnected_bar_keeps_an_open_window_ahead_of_its_pins() {
+        let mut st = bars("z", "x", "xz");
+        st.wins.push(os::wins::Win { hwnd: 7, monitor: 3, title: "open".into(), aumid: "w".into(), exe: String::new(), pid: 1, minimized: false });
+        refresh(&mut st);
+        st.save_order(3, vec!["w".into(), "x".into(), "z".into()], &[]);
+        st.bars.pop();
+        refresh(&mut st);
+        st.bars.push(3);
+        refresh(&mut st);
+        assert_eq!(shown(&st), ["z", "x", "wxz"]);
     }
     #[test]
     fn dropping_a_shortcut_follows_the_destination_bar() {
