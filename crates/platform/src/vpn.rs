@@ -1,3 +1,4 @@
+//! The VPN connections that are set up in Windows: which there are, and connecting them.
 pub use crate::vpn_apps::{Apps, Target};
 use windows::core::{Interface, Result};
 use windows::Networking::Vpn::*;
