@@ -5,6 +5,9 @@ use smooth_core::release::feed;
 use smooth_platform::util::thread;
 use smooth_platform::web;
 use windows::core::Result;
+use windows::Win32::Foundation::E_INVALIDARG;
+
+pub mod swap;
 
 /// The releases of upstream lack what is in FORK.md, so none of them may take the place of this program.
 pub const OURS: bool = true;
@@ -16,6 +19,9 @@ pub fn look(link: &Link) {
     thread("update", move || link.send(Msg::Release(newest("stable", ask))));
 }
 pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    if !feed::ours(url) {
+        return Err(E_INVALIDARG.into());
+    }
     let key = std::fs::read_to_string(crate::app::file("release-token")).unwrap_or_default();
     web::fetch_as(url, key.trim(), limit, so_far)
 }
@@ -66,6 +72,19 @@ mod tests {
         assert!(matches!(newest("stable", |_| Ok(github.into())), Answer::Nothing));
     }
     #[test]
+    fn the_key_goes_to_no_other_server() {
+        for url in [
+            "https://github.com/fursonek/smooth/releases/download/v9.0.0/smooth.exe",
+            "https://releases.kayzel.com.example.com/smooth/0.7.102/smooth.exe",
+            "https://releases.kayzel.com@example.com/smooth/0.7.102/smooth.exe",
+            "https://releases.kayzel.com/smooth.example.com",
+            "https://releases.kayzel.com/romp/stable/release.json",
+            "http://releases.kayzel.com/smooth/0.7.102/smooth.exe",
+        ] {
+            assert_eq!(fetch(url, 10, |_| {}).unwrap_err().code(), E_INVALIDARG, "{url}");
+        }
+    }
+    #[test]
     fn only_a_newer_version_is_offered() {
         let own = Version::own();
         assert!(offered(Version(own.0, own.1, own.2 + 1)));
@@ -82,7 +101,7 @@ mod tests {
         let bytes = update::bytes(&link, &r).unwrap();
         let exe = std::env::temp_dir().join(format!("smooth-feed-{}.exe", std::process::id()));
         std::fs::write(&exe, bytes).unwrap();
-        let said = update::says(&exe);
+        let said = update::says(&exe, Duration::from_secs(20));
         std::fs::remove_file(&exe).unwrap();
         assert_eq!(said, Some(format!("{} {}", smooth_core::APP, r.version)));
         println!("{} bytes with the sum {}, and it says {said:?}", r.size, r.sum);

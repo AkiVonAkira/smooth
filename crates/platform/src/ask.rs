@@ -61,7 +61,8 @@ fn start(exe: &Path, args: &[&str], dir: &Path, input: bool) -> Result<(Job, Chi
     Ok((job, p))
 }
 
-pub(crate) fn output(exe: &Path, args: &[&str], time: Duration, cap: u64) -> Option<Vec<u8>> {
+/// What a program prints until it ends well. `None` after that time, also when something it started keeps its output open.
+pub fn output(exe: &Path, args: &[&str], time: Duration, cap: u64) -> Option<Vec<u8>> {
     let until = Instant::now() + time;
     let left = || until.saturating_duration_since(Instant::now());
     let (job, mut p) = start(exe, args, exe.parent()?, false).ok()?;
@@ -153,6 +154,13 @@ mod tests {
         assert_eq!(run("echo yes", 5).unwrap(), b"yes\r\n");
         assert_eq!(run("echo yes", 4), None);
         assert_eq!(run("exit 1", 5), None);
+    }
+    #[test]
+    fn output_does_not_wait_for_what_a_program_leaves_behind() {
+        let since = Instant::now();
+        let left = output(&system("cmd.exe"), &["/d", "/c", "echo yes& start /b ping -n 60 127.0.0.1"], Duration::from_secs(2), 1 << 20);
+        assert_eq!(left, None);
+        assert!(since.elapsed() < Duration::from_secs(20));
     }
     #[test]
     fn reads_an_answer() {

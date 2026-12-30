@@ -10,9 +10,9 @@ use smooth_platform::util::{sha256, thread};
 use smooth_platform::web;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::time::{Duration, Instant};
-use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
+use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS};
 
 /// What came of looking for a new version.
 pub enum Answer {
@@ -94,13 +94,18 @@ fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), Str
     };
     // A folder that belongs to administrators, for example.
     write().map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
-    if says(&new).as_deref() != Some(&format!("{} {}", smooth_core::APP, r.version)) {
+    let held = crate::fork::swap::Held::open(&new).map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
+    // Whoever looks for viruses wants to see a new program first, and may take a while.
+    if says(&new, Duration::from_secs(20)).as_deref() != Some(&format!("{} {}", smooth_core::APP, r.version)) {
+        drop(held);
         let _ = std::fs::remove_file(&new);
         return Err(tr("The new version does not start on this computer").into());
     }
     make_room(&old, Duration::from_secs(30));
-    // Windows lets a program that is running be renamed, but not overwritten.
-    let swapped = std::fs::rename(exe, &old).and_then(|_| std::fs::rename(&new, exe).inspect_err(|_| drop(std::fs::rename(&old, exe))));
+    let Some(swapped) = held.replace(&r.sum, exe, &old) else {
+        let _ = std::fs::remove_file(&new);
+        return Err(tr("What arrived is not what was published").into());
+    };
     swapped.map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
     let mut c = Command::new(&old);
     c.args(["--handover", &std::process::id().to_string(), &r.version.to_string()]).args(trial.then_some("--try"));
@@ -118,15 +123,9 @@ fn make_room(old: &Path, time: Duration) {
     }
 }
 /// What a program answers to `--version`, if it does so within a moment.
-pub(crate) fn says(exe: &Path) -> Option<String> {
-    let mut p = Command::new(exe).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).spawn().ok()?;
-    // Whoever looks for viruses wants to see a new program first, and may take a while.
-    let end = wait(&mut p, Duration::from_secs(20));
-    if end.is_none() {
-        let _ = p.kill();
-    }
-    let out = p.wait_with_output().ok()?;
-    end.filter(|ok| *ok).map(|_| String::from_utf8_lossy(&out.stdout).trim().to_string())
+pub(crate) fn says(exe: &Path, time: Duration) -> Option<String> {
+    let said = smooth_platform::ask::output(exe, &["--version"], time, 1000)?;
+    Some(String::from_utf8_lossy(&said).trim().to_string())
 }
 /// `Some(true)`: it has ended well. `None`: it is still running after that time.
 fn wait(p: &mut Child, time: Duration) -> Option<bool> {
@@ -202,6 +201,20 @@ mod tests {
         make_room(&old, Duration::from_secs(20));
         assert!(!old.exists());
         t.join().unwrap();
+    }
+    /// What it started keeps its output open and its folder in use, and has to go with it.
+    #[test]
+    fn a_trial_that_leaves_something_running_ends_in_time() {
+        let dir = std::env::temp_dir().join(format!("smooth-trial-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let trial = dir.join("trial.cmd");
+        std::fs::write(&trial, "@echo Smooth 9.9.9\r\n@start /b ping -n 60 127.0.0.1\r\n").unwrap();
+        let since = Instant::now();
+        assert_eq!(says(&trial, Duration::from_secs(2)), None);
+        while std::fs::remove_dir_all(&dir).is_err() && since.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!dir.exists() && since.elapsed() < Duration::from_secs(20));
     }
     /// Something that is not the program must leave the running one alone.
     #[test]

@@ -11,6 +11,11 @@ pub fn address(channel: &str) -> String {
     format!("{BASE}/{channel}/release.json?platform={PLATFORM}")
 }
 
+/// Whether an address is on our server, which alone may hear the key.
+pub fn ours(url: &str) -> bool {
+    url.strip_prefix(BASE).is_some_and(|path| path.starts_with('/'))
+}
+
 pub fn read(json: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -23,9 +28,9 @@ pub fn read(json: &str) -> Option<Release> {
         sum: text(file, "sha256").to_lowercase(),
         page: PAGE.into(),
     };
-    let ours = r.url == format!("{BASE}/{}/{FILE}", r.version);
+    let there = r.url == format!("{BASE}/{}/{FILE}", r.version);
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
-    (ours && whole).then_some(r)
+    (there && whole).then_some(r)
 }
 
 #[cfg(test)]
