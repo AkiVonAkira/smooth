@@ -48,7 +48,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", |s| s.as_str());
     let first = arg(0);
-    if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version") {
+    if matches!(first, "--render" | "--import-ditto-stdin" | "--help" | "-h" | "/?" | "--version") {
         // A program without a console can still write to the one it was started from.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
@@ -62,6 +62,12 @@ fn main() {
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
         "" | "--try" => run(first == "--try"),
+        "--import-ditto-stdin" => {
+            if let Err(e) = clips::import_ditto() {
+                eprintln!("Clipboard import failed: {e}");
+                std::process::exit(1);
+            }
+        }
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");

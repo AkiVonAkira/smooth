@@ -57,7 +57,7 @@ pub fn draw(ui: &mut Ui) {
     ui.right(&n, foot.cut_right(w), 11.5, 400, c.faint);
     // With something typed, the space belongs to the search.
     let space = (!st.peek && st.draft(Field::Clips).is_empty()).then(|| (tr("Space"), tr("Enlarge")));
-    for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy"))].into_iter().chain(space).chain([
+    for (key, what) in [("Enter", tr("Paste")), ("Ctrl + 1–9", tr("Paste")), ("Ctrl + Enter", tr("Only copy"))].into_iter().chain(space).chain([
         ("Ctrl + P", tr("Keep")),
         ("Del", tr("Delete")),
         ("Esc", if st.peek { tr("Back") } else { tr("Close") }),
@@ -163,7 +163,7 @@ fn actions(ui: &mut Ui, i: &StashItem, q: Rect) {
 fn choice(ui: &mut Ui, i: &StashItem, q: Rect, radius: f32, n: usize) {
     let on = n == ui.st.selected;
     if on {
-        ui.out.ring = Some((q, radius));
+        ui.out.ring = Some((q, ui.shape(q, radius)));
     }
     let label = format!("{}, {}", title(i), ago(ui.st, i.at));
     let s = ui.spot(q, &label, radius, Act::Paste(i.id));
@@ -255,6 +255,7 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
     if !ui.p.sees(r) {
         return;
     }
+    let radius = ui.shape(r, radius);
     let sign = match &i.kind {
         _ if i.face().is_some() => match i.face().and_then(|p| ui.st.icon(&format!("preview:{p}"))) {
             Some(b) => {

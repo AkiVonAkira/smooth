@@ -305,7 +305,7 @@ pub fn paint_tile(ui: &Ui, r: Rect, tile: &Tile, group: Option<&str>) {
         }
     }
     if group.is_some() {
-        ui.p.stroke(q.inset(1.0, 1.0), 15.0, 2.0, ui.c.accent);
+        ui.p.stroke(q.inset(1.0, 1.0), ui.nest.fit(q, 16.0), 2.0, ui.c.accent);
     }
 }
 
@@ -453,7 +453,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let r = a.cut_top(ROW);
         let q = r.inset(0.0, 1.5);
         if i == st.selected {
-            ui.out.ring = Some((q, 13.0));
+            ui.out.ring = Some((q, ui.shape(q, 13.0)));
         }
         let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
         s.role = Role::Radio(i == st.selected);

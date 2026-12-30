@@ -66,12 +66,12 @@ pub fn draw(ui: &mut Ui) {
         let r = rect(left + x * w, a.y + y * h, w, h).inset(4.0, 4.0);
         let on = i == st.selected;
         if on {
-            ui.out.ring = Some((r, 16.0));
+            ui.out.ring = Some((r, ui.shape(r, 16.0)));
         }
         let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
         s.role = Role::Radio(on);
         // Where pointing does not choose, it still has to show what a click would hit.
-        s.glow = st.cfg.switcher.by_click.then_some(16.0);
+        s.glow = s.glow.filter(|_| st.cfg.switcher.by_click);
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
         ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);
@@ -82,12 +82,14 @@ pub fn draw(ui: &mut Ui) {
         }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
+        let q = super::nest::inner(ui.nest.fit(r, 16.0), 7.0);
+        ui.nest.put(shot, q);
         ui.plate(shot, 11.0, c.card);
         if win.minimized {
             // The window manager keeps the last picture of it, which covers this. One that was never open has none.
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
         }
-        ui.out.thumbs.push((*hwnd, shot));
+        ui.out.thumbs.push((*hwnd, shot, q));
     }
     // Behind all the others, which keep their numbers while the pointer goes from one to the next.
     if let Some((r, label, hwnd)) = close {

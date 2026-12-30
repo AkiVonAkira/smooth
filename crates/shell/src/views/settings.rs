@@ -4,6 +4,7 @@ use super::welcome::mark;
 use crate::ask::{Outcome, Who};
 mod batteries;
 mod limits;
+mod screens;
 mod sources;
 
 use crate::state::*;
@@ -63,7 +64,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
         let on = x == p && !finding;
         let (gl, name) = page(x);
         if on {
-            ui.out.ring = Some((r, 12.0));
+            ui.out.ring = Some((r, ui.shape(r, 12.0)));
         }
         ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
         let mut q = r.inset(11.0, 0.0);
@@ -489,7 +490,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.shots",
             "alerts.downloads",
         ],
-        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
+        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.clips_chord", "general.clips_at_caret", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.style", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
@@ -738,6 +739,7 @@ fn islands(l: &mut List) {
             let sub = if here { l.room(i) } else { "" };
             l.switch(island_name(i), sub, on, act);
         }
+        screens::show(l, &key);
         return;
     }
     l.section(tr("On the bar"));
@@ -876,7 +878,7 @@ fn islands(l: &mut List) {
         tr("Automatic: when there is more than one"),
         picks!(cfg.status.keyboard, status.keyboard; tr("Automatic") => Shows::Auto, tr("Always") => Shows::Always, tr("Never") => Shows::Never),
     );
-    if cfg.status.keyboard != Shows::Never {
+    if cfg.pill.changes || cfg.status.keyboard != Shows::Never {
         l.toggle(tr("Name it in the pill"), tr("For a moment, when the language changes"), cfg.status.keyboard_pill, |c| c.status.keyboard_pill ^= true);
     }
     pill(l);
@@ -917,7 +919,7 @@ fn pill(l: &mut List) {
     if st.bright.is_some() {
         l.toggle(tr("Brightness"), tr("The pill shows it instead of the Windows bubble"), cfg.pill.brightness, |c| c.pill.brightness ^= true);
     }
-    l.toggle(tr("Small changes"), tr("Caps Lock, Num Lock and another sound output show for a moment"), cfg.pill.changes, |c| c.pill.changes ^= true);
+    l.toggle(tr("Small changes"), screens::small_changes(), cfg.pill.changes, |c| c.pill.changes ^= true);
 }
 
 fn apps(l: &mut List) {
@@ -1172,6 +1174,16 @@ fn keys(l: &mut List) {
     l.toggle("Win+V", if cfg.feeds.clipboard { tr("What you copied, with pictures and a search") } else { tr("Needs “Remember what I copy”, under Privacy") }, cfg.general.clips_key, |c| {
         c.general.clips_key ^= true
     });
+    let chord = st.draft(Field::ClipsChord);
+    let hint = if !cfg.feeds.clipboard {
+        tr("Needs “Remember what I copy”, under Privacy")
+    } else if !chord.trim().is_empty() && smooth_platform::keys::clips_chord(chord).is_none() {
+        "⚠  Ctrl + [Shift +] A–Z, 0–9, ' / Space"
+    } else {
+        "Ctrl + '   ·   Ctrl + Shift + V"
+    };
+    l.field(tr("Clipboard shortcut"), hint, Field::ClipsChord, tr("Off"));
+    l.toggle(tr("Open near the caret"), tr("Use the pointer if there is no caret"), cfg.general.clips_at_caret, |c| c.general.clips_at_caret ^= true);
     if cfg.general.win_key {
         l.toggle("Win+S", tr("Opens this search. Switched off, that of Windows"), cfg.general.search_key, |c| c.general.search_key ^= true);
     }
@@ -1425,7 +1437,9 @@ fn accent(l: &mut List) {
             "windows" => tr("As in Windows"),
             _ => hex,
         };
-        l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
+        let s = l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone())));
+        // It lies around a dot, which is round at all times.
+        (s.role, s.glow) = (Role::Radio(*hex == cur), Some(13.0));
     }
 }
 
@@ -1448,6 +1462,7 @@ mod tests {
             "general.welcomed",
             "games.exes",
             "bar.pins",
+            "bar.screen_pins",
             "bar.start_pins",
             "bar.hidden_apps",
             "bar.always_show",

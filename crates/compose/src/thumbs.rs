@@ -48,12 +48,15 @@ impl Tree {
     }
 }
 
+/// A window, the place for its picture, and how round that is.
+pub type Live = (isize, Rect, f32);
+
 pub struct Thumbs {
     win: HWND,
     tree: Option<Tree>,
     shown: Vec<Pic>,
     /// The last list applied on the current tree, including windows DWM refused to register.
-    wanted: Vec<(isize, Rect)>,
+    wanted: Vec<Live>,
 }
 
 struct Pic {
@@ -61,6 +64,7 @@ struct Pic {
     /// The place it was given, and the part of it that it fills.
     at: Rect,
     fills: Rect,
+    radius: f32,
     id: isize,
     /// Only with rounded corners.
     page: Option<IDCompositionVisual2>,
@@ -86,7 +90,7 @@ fn after_commit(ok: bool, rebuilt: bool) -> Recovery {
     }
 }
 
-fn settled(tree_valid: bool, wanted: &[(isize, Rect)], list: &[(isize, Rect)]) -> bool {
+fn settled(tree_valid: bool, wanted: &[Live], list: &[Live]) -> bool {
     tree_valid && wanted == list
 }
 
@@ -108,7 +112,7 @@ impl Thumbs {
         self.tree.as_ref()
     }
     /// Whether this exact list has already been applied on a healthy device.
-    pub fn shows(&self, list: &[(isize, Rect)]) -> bool {
+    pub fn shows(&self, list: &[Live]) -> bool {
         settled(self.healthy(), &self.wanted, list)
     }
     /// Drop the composition device so the next preview builds a fresh one after a display or DWM reset.
@@ -117,14 +121,14 @@ impl Thumbs {
         self.tree = None;
     }
     /// Show exactly these windows at these places, in pixels of our window. Each is fitted inside its place.
-    pub fn show(&mut self, list: &[(isize, Rect)], radius: f32) {
+    pub fn show(&mut self, list: &[Live]) {
         if !self.healthy() {
             self.recover();
         }
         if self.wanted == list {
             return;
         }
-        self.apply(list, radius, true);
+        self.apply(list, true);
         let mut rebuilt = false;
         loop {
             let ok = self.tree.as_ref().is_none_or(|t| unsafe { t.dev.Commit() }.is_ok());
@@ -133,11 +137,11 @@ impl Thumbs {
                 Recovery::Rebuild => {
                     rebuilt = true;
                     self.recover();
-                    self.apply(list, radius, true);
+                    self.apply(list, true);
                 }
                 Recovery::Plain => {
                     self.recover();
-                    self.apply(list, radius, false);
+                    self.apply(list, false);
                     break;
                 }
             }
@@ -145,15 +149,19 @@ impl Thumbs {
         self.wanted.clear();
         self.wanted.extend_from_slice(list);
     }
-    fn apply(&mut self, list: &[(isize, Rect)], radius: f32, rounded: bool) {
+    fn apply(&mut self, list: &[Live], rounded: bool) {
         let mut old = std::mem::take(&mut self.shown);
-        for (source, at) in list {
+        for (source, at, radius) in list {
             // Starting over makes it blink, so one that has only moved is moved. Rounding to whole
             // pixels may have changed its size by one.
             let same = |p: &Pic| p.source == *source && (p.at.w - at.w).abs() < 1.5 && (p.at.h - at.h).abs() < 1.5;
             let pic = match old.iter().position(same) {
-                Some(i) => Some(old.remove(i).moved(*at)),
-                None => self.add(*source, *at, radius, rounded),
+                Some(i) => {
+                    let mut p = old.remove(i).moved(*at);
+                    p.round(self.tree.as_ref(), *radius);
+                    Some(p)
+                }
+                None => self.add(*source, *at, *radius, rounded),
             };
             self.shown.extend(pic);
         }
@@ -162,7 +170,7 @@ impl Thumbs {
         }
     }
     /// Whether any of these windows is on show.
-    pub fn any(&self, list: &[(isize, Rect)]) -> bool {
+    pub fn any(&self, list: &[Live]) -> bool {
         self.shown.iter().any(|p| list.iter().any(|l| l.0 == p.source))
     }
     pub fn clear(&mut self) {
@@ -222,13 +230,13 @@ impl Thumbs {
                         let v = IUnknown::from_raw(v);
                         if let Ok(page) = place(t, &v, q, radius) {
                             let _ = DwmUnregisterThumbnail(plain);
-                            return Some(Pic { source: src, at, fills: q, id, page: Some(page) });
+                            return Some(Pic { source: src, at, fills: q, radius, id, page: Some(page) });
                         }
                         let _ = DwmUnregisterThumbnail(id);
                     }
                 }
             }
-            let p = Pic { source: src, at, fills: q, id: plain, page: None };
+            let p = Pic { source: src, at, fills: q, radius, id: plain, page: None };
             p.put();
             Some(p)
         }
@@ -243,6 +251,15 @@ impl Pic {
         self.at = at;
         self.put();
         self
+    }
+    fn round(&mut self, tree: Option<&Tree>, radius: f32) {
+        if self.radius == radius {
+            return;
+        }
+        if let (Some(t), Some(v)) = (tree, &self.page) {
+            let _ = clip(t, self.fills, radius).and_then(|c| unsafe { v.SetClip(&c) });
+        }
+        self.radius = radius;
     }
     fn put(&self) {
         let q = self.fills;
@@ -259,9 +276,8 @@ impl Pic {
     }
 }
 
-fn place(t: &Tree, v: &IUnknown, at: Rect, radius: f32) -> Result<IDCompositionVisual2> {
+fn clip(t: &Tree, at: Rect, radius: f32) -> Result<IDCompositionRectangleClip> {
     unsafe {
-        let v: IDCompositionVisual2 = v.cast()?;
         let clip = t.dev.CreateRectangleClip()?;
         clip.SetLeft2(0.0)?;
         clip.SetTop2(0.0)?;
@@ -275,9 +291,15 @@ fn place(t: &Tree, v: &IUnknown, at: Rect, radius: f32) -> Result<IDCompositionV
         clip.SetBottomLeftRadiusY2(radius)?;
         clip.SetBottomRightRadiusX2(radius)?;
         clip.SetBottomRightRadiusY2(radius)?;
+        Ok(clip)
+    }
+}
+fn place(t: &Tree, v: &IUnknown, at: Rect, radius: f32) -> Result<IDCompositionVisual2> {
+    unsafe {
+        let v: IDCompositionVisual2 = v.cast()?;
         let page = t.dev.CreateVisual()?;
         page.SetTransform2(&Matrix3x2::translation(at.x, at.y))?;
-        page.SetClip(&clip)?;
+        page.SetClip(&clip(t, at, radius)?)?;
         page.AddVisual(&v, false, None)?;
         t.host.AddVisual(&page, false, None)?;
         Ok(page)
@@ -304,11 +326,13 @@ mod tests {
 
     #[test]
     fn settled_list_requires_a_healthy_device_and_matching_targets() {
-        let a = [(1, rect(0.0, 0.0, 100.0, 60.0))];
-        let b = [(2, rect(0.0, 0.0, 100.0, 60.0))];
+        let a = [(1, rect(0.0, 0.0, 100.0, 60.0), 9.0)];
+        let b = [(2, rect(0.0, 0.0, 100.0, 60.0), 9.0)];
+        let square = [(1, rect(0.0, 0.0, 100.0, 60.0), 0.0)];
         assert!(settled(true, &a, &a));
         assert!(!settled(false, &a, &a), "a lost device must rebuild even for the same list");
         assert!(!settled(true, &a, &b));
+        assert!(!settled(true, &a, &square), "other corners in the same place");
         assert!(!settled(true, &[], &a));
     }
 }

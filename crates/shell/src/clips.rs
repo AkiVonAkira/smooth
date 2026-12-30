@@ -86,6 +86,56 @@ pub fn sweep(stash: &Stash) {
     });
 }
 
+pub fn import_ditto() -> std::io::Result<()> {
+    use crate::app::{CONFIG, STASH};
+    use std::io::{Error, ErrorKind, Read};
+    if !crate::guard::alone() {
+        return Err(Error::other("Close Smooth or wait for the other import to finish"));
+    }
+    const MAX_INPUT: u64 = 12 * 1024 * 1024;
+    let mut input = Vec::new();
+    std::io::stdin().lock().take(MAX_INPUT + 1).read_to_end(&mut input)?;
+    if input.len() as u64 > MAX_INPUT {
+        return Err(Error::other("Ditto input exceeds 12 MiB"));
+    }
+    let rows: Vec<Option<(i64, String)>> = serde_json::from_slice(&input).map_err(|_| Error::other("Invalid Ditto input"))?;
+    let read = rows.len();
+    let invalid = rows.iter().filter(|r| r.is_none()).count();
+    let path = file(STASH);
+    let mut stash: Stash = match vault::read(&path) {
+        Ok(data) => serde_json::from_slice(&data).map_err(|_| Error::other("Cannot read the existing stash"))?,
+        Err(e) if e.kind() == ErrorKind::NotFound => Stash::default(),
+        Err(e) => return Err(e),
+    };
+    stash.most = Some(smooth_core::config::Config::load(&file(CONFIG)).feeds.remember);
+    let (secret, written) = stash.import_text(rows.into_iter().flatten().collect());
+    if written > 0 {
+        smooth_core::store::write_atomic(&path, &vault::seal(serde_json::to_vec(&stash)?))?;
+    }
+    println!("Read {read}, skipped as secret {secret}, skipped invalid {invalid}, written {written}");
+    Ok(())
+}
+
+fn quick_clip(ids: &[u64], k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<u64> {
+    if ctrl && !shift && !alt && (VK_1.0..=VK_9.0).contains(&k.0) {
+        ids.get(usize::from(k.0 - VK_1.0)).copied()
+    } else {
+        None
+    }
+}
+
+#[test]
+fn quick_keys_paste_in_result_order() {
+    let ids = [42, 3, 5, 6, 8, 1, 200, 19, 7];
+    assert_eq!(quick_clip(&ids, VK_1, true, true, false), None);
+    assert_eq!(quick_clip(&ids, VK_1, true, false, true), None);
+    assert_eq!(quick_clip(&ids, VK_1, true, false, false), Some(42));
+    assert_eq!(quick_clip(&ids, VK_9, true, false, false), Some(7));
+    assert_eq!(quick_clip(&ids[..2], VK_3, true, false, false), None);
+    assert_eq!(quick_clip(&ids, VK_1, false, false, false), None);
+    assert_eq!(quick_clip(&ids, VK_0, true, false, false), None);
+}
+
 impl App {
     /// Is this text to be on the list?
     fn remembers(&self, t: &str) -> bool {
@@ -253,6 +303,11 @@ impl App {
     pub fn clips_key(&mut self, k: VIRTUAL_KEY, ctrl: bool) -> bool {
         if self.panel() != Some(&What::Clips) || self.focus.is_some() || self.shown.menu.is_some() {
             return false;
+        }
+        if let Some(id) = quick_clip(&self.st.clips, k, ctrl, win::held(VK_SHIFT), win::held(VK_MENU)) {
+            self.key_used = true;
+            self.act(Act::Paste(id), self.keyboard());
+            return true;
         }
         let (n, at) = (self.st.clips.len(), self.st.selected);
         let grid = self.st.sort == Sort::Pictures;

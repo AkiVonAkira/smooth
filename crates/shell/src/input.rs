@@ -96,7 +96,7 @@ fn reach(st: &State, monitor: isize, slot: Slot, act: &Act) -> Option<Reach> {
 #[derive(Debug, PartialEq)]
 enum Goal {
     /// On the bar, behind this app or first of all.
-    Pin(Option<String>),
+    Pin(Option<String>, isize),
     Open(String),
     Bin,
 }
@@ -884,6 +884,7 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, win) => {
+                self.end_app_drag();
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id);
                 }
@@ -958,6 +959,12 @@ impl App {
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
             Slide::Growth => self.set(|c| c.bar.growth = ((Bar::GROWTH_MIN + (Bar::GROWTH_MAX - Bar::GROWTH_MIN) * v) * 20.0).round() / 20.0),
             Slide::Recent => self.set(|c| c.bar.recent = (Bar::RECENT_MAX as f32 * v).round() as u8),
+            Slide::RecentOn(monitor) => {
+                let (n, all) = ((Bar::RECENT_MAX as f32 * v).round() as u8, self.st.recent_unsaid(*monitor));
+                if let Some(key) = self.st.only().filter(|d| d.monitor == *monitor).map(|d| d.key.clone()) {
+                    self.set(|c| c.bar.on_screen(&key, |s| s.recent = (n != all).then_some(n)));
+                }
+            }
             Slide::Shadows => self.set(|c| c.look.shadows = (v * 20.0).round() * 5.0),
             Slide::Corners => self.set(|c| c.look.corners = (v * 20.0).round() * 5.0),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
@@ -1021,6 +1028,13 @@ impl App {
     fn drag_app(&mut self, n: usize, x: f32) {
         let Grab::App(key, _) = &self.grab else { return };
         let key = key.clone();
+        let (sx, sy) = self.last;
+        let on = self.screens.iter().position(|s| (s.m.x..s.m.x + s.m.w).contains(&sx) && (s.m.y..s.m.y + s.m.h).contains(&sy));
+        let own = |n: usize| self.st.pins_of(self.screens[n].m.id);
+        if let Some(over) = on.filter(|o| *o != n && own(*o) != own(n)) {
+            return self.drag_app_over(n, over, &key);
+        }
+        self.end_app_drag();
         let (scale, edge) = (self.screens[n].scale, self.screens[n].edge);
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
         let start = edge.turn((s.rect.x, s.rect.y)).0;
@@ -1043,12 +1057,73 @@ impl App {
             }
         }
     }
+    /// The app has left its bar for screen `over`, whose bar has pins of its own and makes room for it.
+    fn drag_app_over(&mut self, n: usize, over: usize, key: &str) {
+        if self.st.app_drag.is_none() {
+            let spots = self.screens[n].surface(Slot::Bar(Island::Apps)).map(|s| &s.page.out.spots);
+            let Some(id) = spots.into_iter().flatten().find(|p| p.drag.as_deref() == Some(key)).and_then(|p| p.act.app().cloned()) else { return };
+            let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
+            self.st.app_drag = Some(AppDrag { id, from: self.screens[n].m.id, to: None, order: self.st.order.clone() });
+            self.dirty |= topic::APPS;
+        }
+        self.at_the_edge(over);
+        let Some(d) = &self.st.app_drag else { return };
+        let s = &self.screens[over];
+        let place = s.app_drop(&self.st, s.desktop_point(self.last.0, self.last.1), &d.id);
+        let (to, mut order) = (place.as_ref().map(|_| s.m.id), d.order.clone());
+        if let Some(after) = place {
+            smooth_core::tasks::put(&mut order, std::slice::from_ref(&d.id), after.as_deref());
+        }
+        if let Some(b) = self.st.icon(&d.id) {
+            let size = self.st.cfg.bar.icon_size;
+            for s in &mut self.screens {
+                let _ = s.hold(self.motion, &b, (size, size), self.last, 0.0);
+            }
+        }
+        if to != d.to || order != self.st.order {
+            self.st.app_drag.as_mut().unwrap().to = to;
+            self.st.order = order;
+            self.windows();
+            self.dirty |= topic::APPS;
+        }
+    }
+    /// It is back over its own bar, or nothing came of it.
+    fn end_app_drag(&mut self) {
+        let Some(d) = self.st.app_drag.take() else { return };
+        for s in &mut self.screens {
+            s.let_go(self.motion, true);
+        }
+        self.st.order = d.order;
+        self.windows();
+        self.dirty |= topic::APPS;
+    }
+    /// Pin an app to the bar of another screen instead of this one.
+    pub fn move_pin(&mut self, id: String, from: isize, to: isize) {
+        let st = &self.st;
+        let new = st.pins_sorted(Some((&id, from, to)));
+        let profile = st.profile(&id).cloned();
+        self.set(|c| {
+            new.into_iter().for_each(|(on, pins)| c.bar.set_pins(on.as_deref(), pins));
+            c.bar.profiles.extend(profile.map(|p| (id, p)));
+        });
+    }
     fn drop_app(&mut self, n: usize, _id: &str) {
+        if let Some(AppDrag { id, from, to: Some(to), .. }) = &self.st.app_drag {
+            let (id, from, to) = (id.clone(), *from, *to);
+            self.st.app_drag = None;
+            for s in &mut self.screens {
+                s.let_go(self.motion, true);
+            }
+            self.dirty |= topic::APPS;
+            return self.move_pin(id, from, to);
+        }
+        self.end_app_drag();
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
-        let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
-        if pins != self.st.pins() {
-            self.set(|c| c.bar.pins = Some(pins));
+        // The order is the same on all of them.
+        let changed = self.st.pins_sorted(None);
+        if !changed.is_empty() {
+            self.set(|c| changed.into_iter().for_each(|(on, pins)| c.bar.set_pins(on.as_deref(), pins)));
         }
     }
     /// Can this island be dragged now? The settings may stay open meanwhile: they are what says that it can.
@@ -1776,17 +1851,22 @@ impl App {
     pub fn key(&mut self, k: keys::Key) {
         use keys::Key;
         let toggle = |a: &mut App, w: What, any: bool| {
-            let here = a.here();
+            let at = if w == What::Clips && a.st.cfg.general.clips_at_caret { locate_clips(a.screens.iter().map(|s| (&s.m, s.scale)), util::caret(), util::pointer) } else { None };
+            let here = at.map_or_else(|| a.here(), |p| p.0);
+            let show = |a: &mut App| {
+                a.st.clips_at = at.map(|p| p.1);
+                a.open(w.clone(), Some(here), None)
+            };
             let open = a.shown.panel.as_ref().filter(|_| !a.soft).map(|p| (&p.what, p.monitor));
             match answer(open, &w, here, any) {
                 Answer::Close => a.close(true),
-                Answer::Open => a.open(w, Some(here), None),
+                Answer::Open => show(a),
                 Answer::Move => {
                     // The keyboard goes back to the same window as before.
                     let before = a.before;
                     a.close(false);
                     a.before = before;
-                    a.open(w, Some(here), None)
+                    show(a)
                 }
             }
         };
@@ -2213,7 +2293,7 @@ impl App {
                 self.point(n, Some((x, y)));
                 drop::hint(self.goal(n, x, y, load).map(|g| match g {
                     Goal::Bin => Hint { does: Does::Move, text: tr("Recycle Bin").into() },
-                    Goal::Pin(_) => Hint { does: Does::Link, text: tr("Pin to the bar").into() },
+                    Goal::Pin(..) => Hint { does: Does::Link, text: tr("Pin to the bar").into() },
                     Goal::Open(id) => Hint { does: Does::Copy, text: tr("Open with {}").replace("{}", &self.st.app_name(&id)) },
                 }));
                 let on_pill = load != Load::Other && matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
@@ -2244,7 +2324,7 @@ impl App {
             let along = |p: (f32, f32)| self.screens[n].edge.turn(p).0;
             let at = along((x - s.rect.x, y - s.rect.y));
             let mut before = s.page.out.spots.iter().filter(|p| along(p.r.center_point()) < at).filter_map(|p| p.act.app().cloned());
-            return Some(Goal::Pin(before.next_back()));
+            return Some(Goal::Pin(before.next_back(), self.screens[n].m.id));
         }
         on?.app().filter(|id| files && apps::opens_files(id)).map(|id| Goal::Open(id.clone()))
     }
@@ -2268,9 +2348,9 @@ impl App {
         match goal.filter(|_| !files.is_empty()) {
             Some(Goal::Bin) => return self.recycle(files),
             Some(Goal::Open(id)) => return self.open_files(id, files),
-            Some(Goal::Pin(after)) => {
+            Some(Goal::Pin(after, monitor)) => {
                 let link = self.link.clone();
-                util::thread("shortcuts", move || link.send(Msg::Dropped(files.iter().map(|f| apps::shortcut(f)).collect(), after)));
+                util::thread("shortcuts", move || link.send(Msg::Dropped(files.iter().map(|f| apps::shortcut(f)).collect(), after, monitor)));
                 return self.later(Tick::Unhover, 350);
             }
             None => {}
@@ -2382,6 +2462,14 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
+fn locate_clips<'a>(screens: impl Iterator<Item = (&'a util::Monitor, f32)> + Clone, caret: Option<(i32, i32)>, pointer: impl FnOnce() -> Option<(i32, i32)>) -> Option<(isize, (f32, f32))> {
+    let locate = |(x, y)| {
+        let (m, scale) = screens.clone().find(|(m, _)| x >= m.x && y >= m.y && x < m.x + m.w && y < m.y + m.h)?;
+        Some((m.id, ((x - m.x) as f32 / scale, (y - m.y) as f32 / scale)))
+    };
+    caret.and_then(locate).or_else(|| pointer().and_then(locate))
+}
+
 /// What a key for a panel does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
@@ -2421,6 +2509,16 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn clips_prefer_caret_then_pointer_then_bar() {
+        let m = util::Monitor { id: 7, name: String::new(), x: -1920, y: -120, w: 1920, h: 1080, scale: 1.5, primary: false };
+        let screens = [(&m, m.scale)].into_iter();
+        let pointer = || Some((-1620, 180));
+        assert_eq!(locate_clips(screens.clone(), Some((-1770, 30)), pointer), Some((7, (100., 100.))));
+        assert_eq!(locate_clips(screens.clone(), None, pointer), Some((7, (200., 200.))));
+        assert_eq!(locate_clips(screens.clone(), Some((0, 0)), pointer), Some((7, (200., 200.))));
+        assert_eq!(locate_clips(screens, None, || None), None);
+    }
     #[test]
     fn a_whole_window_shows_after_a_rest_and_changes_at_once() {
         assert_eq!(peek_change(None, Some(1), true), Peek::Wait);

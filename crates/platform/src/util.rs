@@ -401,12 +401,44 @@ pub fn monitor_names() -> HashMap<String, MonitorName> {
     }
     out
 }
-pub fn cursor() -> (i32, i32) {
-    let mut p = POINT::default();
+fn caret_point(r: RECT) -> Option<POINT> {
+    (r.right > r.left && r.bottom > r.top).then_some(POINT { x: r.left, y: r.bottom })
+}
+
+#[test]
+fn empty_caret_uses_pointer() {
+    assert!(caret_point(RECT::default()).is_none());
+    assert!(caret_point(RECT { left: 3, right: 3, top: 5, bottom: 20 }).is_none());
+    assert_eq!(caret_point(RECT { left: 3, right: 4, top: 5, bottom: 20 }), Some(POINT { x: 3, y: 20 }));
+}
+
+pub fn caret() -> Option<(i32, i32)> {
     unsafe {
-        let _ = GetCursorPos(&mut p);
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(0, &mut info).ok()?;
+        if info.hwndCaret.is_invalid() {
+            return None;
+        }
+        let mut p = caret_point(info.rcCaret)?;
+        let previous = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(info.hwndCaret));
+        if previous.0.is_null() {
+            return None;
+        }
+        let mapped = ClientToScreen(info.hwndCaret, &mut p);
+        if SetThreadDpiAwarenessContext(previous).0.is_null() || !mapped.as_bool() {
+            return None;
+        }
+        LogicalToPhysicalPointForPerMonitorDPI(Some(info.hwndCaret), &mut p).ok().ok()?;
+        Some((p.x, p.y))
     }
-    (p.x, p.y)
+}
+pub fn pointer() -> Option<(i32, i32)> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p).ok()? };
+    Some((p.x, p.y))
+}
+pub fn cursor() -> (i32, i32) {
+    pointer().unwrap_or_default()
 }
 /// Whether a key was pressed since this was last asked, whoever has the keyboard.
 pub fn pressed(k: VIRTUAL_KEY) -> bool {

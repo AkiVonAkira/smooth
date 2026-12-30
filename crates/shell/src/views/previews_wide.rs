@@ -141,12 +141,26 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_shares_the_centre_of_the_curve_of_its_card() {
+        let mut st = app(&[(1920.0, 1080.0)]);
+        let what = What::Windows("a".into());
+        for (corners, card, picture) in [(0.0, 0.0, 0.0), (50.0, 7.5, 3.0), (100.0, 15.0, 7.0)] {
+            st.cfg.look.corners = corners;
+            let out = Easel::new().draw(&st, SCREEN, panel(&st, SCREEN), |ui| widgets::draw(ui, &what));
+            let s = out.spots.iter().find(|s| matches!(s.act, Act::Window(_))).unwrap();
+            let (_, at, q) = out.thumbs[0];
+            assert_eq!((s.corner(0.0), q), (card, picture));
+            assert_eq!([at.x - s.r.x, s.r.right() - at.right(), s.r.bottom() - at.bottom()], [8.0; 3]);
+        }
+    }
+
+    #[test]
     fn an_ultrawide_window_fills_its_place_and_neighbours_stay_apart() {
         let st = app(&[ULTRAWIDE, (1920.0, 1080.0), ULTRAWIDE]);
         let what = What::Windows("a".into());
         let size = panel(&st, SCREEN);
         let out = Easel::new().draw(&st, SCREEN, size, |ui| widgets::draw(ui, &what));
-        let (window, at) = out.thumbs[0];
+        let (window, at, _) = out.thumbs[0];
         let q = filled(&st, window, at);
         assert!(at.w - q.w < 1.0 && at.h - q.h < 1.0, "{q:?} in {at:?}");
         let cards: Vec<_> = out.spots.iter().filter(|s| matches!(s.act, Act::Window(_))).map(|s| s.r).collect();
