@@ -15,7 +15,7 @@ use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::blink::{Blinks, REST};
 use smooth_core::color::Color;
 use smooth_core::config::{
-    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
+    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, StartButton, Symbol, TellOn, Theme, Tile,
 };
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{comma, pair, tr};
@@ -1408,7 +1408,7 @@ impl App {
     }
     /// See what the window in front is typed into with, if anybody can see the answer.
     pub fn look_at_keyboard(&mut self) {
-        let on = self.st.cfg.status.keyboard != Shows::Never && self.st.cfg.status.names_keyboard(&keyboard::ids());
+        let on = self.st.cfg.watches_keyboard(keyboard::ids);
         let seen = on && self.visible && !self.game;
         let two_ways = self.st.keyboard.layouts.iter().any(|l| smooth_core::keyboard::writes_two_ways(l.id));
         keys::LANGUAGE.store(seen as u8 + (seen && two_ways) as u8, Relaxed);
@@ -1438,13 +1438,7 @@ impl App {
         self.ask_keyboard(keyboard::Ask::Next(wins::foreground(), by));
     }
     fn typed_with(&mut self, now: keyboard::Now) {
-        let was = std::mem::replace(&mut self.st.keyboard, now);
-        let now = &self.st.keyboard;
-        // Another window may well have another language. That is no news, only a change is.
-        if self.st.cfg.status.keyboard_pill && was.id != 0 && was.id != now.id && was.window == now.window {
-            let name = now.layout().map_or(String::new(), |l| l.name.clone());
-            self.st.hush();
-            self.st.keyboard_until = Some(Instant::now() + Duration::from_millis(1500));
+        if let Some(name) = self.st.typed_with(now) {
             crate::uia::announce(self, &name);
         }
         if self.st.keyboard.refused {
@@ -1748,7 +1742,7 @@ impl App {
                 self.show(&id);
             }
             Msg::NotOpened(name) => self.say(tr("That did not work"), &name),
-            Msg::Dropped(all, after) => self.pin_dropped(&all, after.as_deref()),
+            Msg::Dropped(all, after, monitor) => self.pin_dropped(&all, after.as_deref(), monitor),
             Msg::Icon(k, p) => {
                 // Whatever is still in use will be asked for again.
                 if st.icons.borrow().len() > 500 {
@@ -1803,7 +1797,7 @@ impl App {
                 st.apps.retain(|a| a.id != id);
                 st.icons.borrow_mut().remove(&id);
                 let bar = st.pins().contains(&id).then(|| st.pins().to_vec());
-                if st.cfg.bar.start_pins.as_ref().is_some_and(|v| v.contains(&id)) || bar.is_some() {
+                if st.cfg.bar.start_pins.as_ref().is_some_and(|v| v.contains(&id)) || bar.is_some() || st.cfg.bar.screen_pins.values().any(|v| v.contains(&id)) {
                     self.set(|c| {
                         if let Some(start) = &mut c.bar.start_pins {
                             start.set_pin(&id, false);
@@ -1812,6 +1806,7 @@ impl App {
                             pins.retain(|p| *p != id);
                             c.bar.pins = Some(pins);
                         }
+                        c.bar.screen_pins.values_mut().for_each(|v| v.retain(|p| *p != id));
                     });
                 }
                 self.windows();
@@ -2129,8 +2124,11 @@ impl App {
         self.st.start_folder = None;
         self.cancel(Tick::StartGroup);
         self.st.tray_drag = None;
+        self.st.app_drag = None;
         self.gfx.recover();
         if self.build().is_ok() {
+            // Another screen may have other pins.
+            self.windows();
             if self.failed >= GIVE_BACK {
                 self.take_over();
             } else {
@@ -2342,16 +2340,17 @@ impl App {
         let shared = shared(&st.apps);
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps, &shared);
         let bar = st.cfg.bar.pins.as_deref().map(mend);
+        let others = st.cfg.bar.screen_pins.iter().map(|(k, v)| (k.clone(), mend(v))).collect();
         let mut start = st.cfg.bar.start_pins.clone();
         if let Some(pins) = &mut start {
             pins.mend(|id| smooth_core::tasks::mend_pin(id, &st.shortcuts, &apps, &shared));
         }
         st.taskbar_pins = mend(&st.taskbar_pins);
-        self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
+        self.set(|c| (c.bar.pins, c.bar.screen_pins, c.bar.start_pins) = (bar, others, start));
     }
 
     /// Pin what was dropped between the apps to that place.
-    fn pin_dropped(&mut self, all: &[smooth_core::tasks::Shortcut], after: Option<&str>) {
+    fn pin_dropped(&mut self, all: &[smooth_core::tasks::Shortcut], after: Option<&str>, monitor: isize) {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let shared = shared(&st.apps);
@@ -2362,9 +2361,10 @@ impl App {
             }
         }
         smooth_core::tasks::put(&mut st.order, &ids, after);
-        let pins = st.order.iter().filter(|o| ids.contains(o) || st.pins().contains(o)).cloned().collect();
+        let pins = st.order.iter().filter(|o| ids.contains(o) || st.pins_on(monitor).contains(o)).cloned().collect();
+        let on = st.pins_of(monitor).map(str::to_owned);
         self.set(|c| {
-            c.bar.pins = Some(pins);
+            c.bar.set_pins(on.as_deref(), pins);
             c.bar.hidden_apps.retain(|h| !ids.contains(h));
         });
     }
@@ -2376,7 +2376,7 @@ impl App {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let shared = shared(&st.apps);
-        let pins = st.pins().to_vec();
+        let (pins, main) = (st.all_pins(), st.pins().to_vec());
         let mut owner = HashMap::new();
         for (w, _) in &all {
             let was = st.owner.get(&w.hwnd).map_or("", |o| o);
@@ -2412,21 +2412,22 @@ impl App {
         owner.retain(|h, _| list.iter().any(|w| w.hwnd == *h));
         st.away = list.iter().map(|w| w.hwnd).filter(|h| !on_bar && wins::elsewhere(*h)).collect();
         let pairs: Vec<(isize, String)> = list.iter().filter(|w| !st.away.contains(&w.hwnd)).map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
-        if st.cfg.bar.pins.is_none() && self.pins_were != pins {
+        if st.cfg.bar.pins.is_none() && self.pins_were != main {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
             // of one's own is in the settings.
-            smooth_core::tasks::pins_first(&mut st.order, &pins);
-            self.pins_were.clone_from(&pins);
+            smooth_core::tasks::pins_first(&mut st.order, &main);
+            self.pins_were = main;
         }
         let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
-        if st.cfg.bar.recent > 0 {
+        let most = st.recent_most();
+        if most > 0 {
             for t in smooth_core::tasks::opened(&tasks, &st.tasks) {
                 st.closed.retain(|c| *c != t.id);
                 st.closed.insert(0, t.id.clone());
             }
             let known = |id: &&str| st.apps.iter().any(|a| a.id == **id) && !st.cfg.bar.hidden_apps.iter().any(|h| h == *id);
             let lately = st.closed.iter().map(String::as_str).chain(st.screen.lately()).filter(known);
-            tasks.extend(smooth_core::tasks::recent(&tasks, lately, st.cfg.bar.recent.into()));
+            tasks.extend(smooth_core::tasks::recent(&tasks, lately, most.into()));
         }
         for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| t.id.contains(":\\") && st.icons.borrow().contains_key(&t.id)) {
             // Its picture was looked for while there was no window to ask.
@@ -3583,7 +3584,7 @@ impl App {
             self.to.badges = now.bar.badges.then(|| badges::start(self.link.post(Msg::Numbers)));
             self.st.numbers.clear();
         }
-        if was.status.keyboard != now.status.keyboard {
+        if (was.status.keyboard, was.tells_keyboard()) != (now.status.keyboard, now.tells_keyboard()) {
             self.look_at_keyboard();
         }
         if (was.search.folders, was.search.apps_as) != (now.search.folders, now.search.apps_as) {
@@ -3605,10 +3606,14 @@ impl App {
             jobs::GITHUB.next();
             self.later(Tick::Github, 0);
         }
-        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps || was.bar.always_show != now.bar.always_show || was.bar.recent != now.bar.recent {
+        let pins = |c: &Config| (c.bar.pins.clone(), c.bar.screen_pins.clone(), c.bar.apps_on);
+        if pins(&was) != pins(&now) || was.bar.hidden_apps != now.bar.hidden_apps || was.bar.always_show != now.bar.always_show || was.bar.recent != now.bar.recent {
             self.windows();
         }
-        if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
+        if was.bar.screens != now.bar.screens {
+            self.windows();
+        }
+        if pins(&was) != pins(&now) || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
         if was.bar.adapter != now.bar.adapter {
