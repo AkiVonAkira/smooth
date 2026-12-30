@@ -906,7 +906,7 @@ impl Overlay {
             self.thumbs_at = None;
             self.thumbs_for.clear();
             let list = self.wanted_pictures();
-            self.thumbs.show(&list, 9.0 * self.scale);
+            self.thumbs.show(&list, views::nest::picture(st) * self.scale);
         }
 
         let k = self.scale;
@@ -924,7 +924,7 @@ impl Overlay {
                 for f in self.target.iter().flatten() {
                     // It opens out of the picture.
                     if let (None, Some((_, r))) = (f.at(), &card) {
-                        f.go(px(*r, k), 15.0 * k, None, motion.popover())?;
+                        f.go(px(*r, k), 15.0 * st.cfg.look.corners / 100.0 * k, None, motion.popover())?;
                     }
                     f.go(to, 11.0 * k, motion.follow(), motion.popover())?;
                 }
@@ -1439,7 +1439,7 @@ impl Overlay {
         }
     }
     /// Finish what was scheduled. Returns when to look again.
-    pub fn tick(&mut self, now: Instant) -> Option<Instant> {
+    pub fn tick(&mut self, st: &State, now: Instant) -> Option<Instant> {
         let mut next: Option<Instant> = None;
         let mut soon = |t: Option<Instant>| {
             if let Some(t) = t {
@@ -1473,7 +1473,7 @@ impl Overlay {
             self.thumbs_at = None;
             self.thumbs_for.clear();
             let list = self.wanted_pictures();
-            self.thumbs.show(&list, 9.0 * self.scale);
+            self.thumbs.show(&list, views::nest::picture(st) * self.scale);
         }
         soon(self.thumbs_at);
         let panels = &self.panels;

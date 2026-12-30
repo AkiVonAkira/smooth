@@ -62,7 +62,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
         let on = x == p && !finding;
         let (gl, name) = page(x);
         if on {
-            ui.out.ring = Some((r, 12.0));
+            ui.out.ring = Some((r, ui.shape(r, 12.0)));
         }
         ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
         let mut q = r.inset(11.0, 0.0);
@@ -1418,7 +1418,9 @@ fn accent(l: &mut List) {
             "windows" => tr("As in Windows"),
             _ => hex,
         };
-        l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
+        let s = l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone())));
+        // It lies around a dot, which is round at all times.
+        (s.role, s.glow) = (Role::Radio(*hex == cur), Some(13.0));
     }
 }
 

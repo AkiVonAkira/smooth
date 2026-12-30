@@ -4,6 +4,7 @@ use crate::overlay::{self, Panel};
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
+mod hover;
 use smooth_compose::painter::Shared;
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
@@ -31,7 +32,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [contrast] [12h] [many] [t3] [en|pl|ru|…] [scale=1.5] [screen=1366x768] [scroll=300] [open=home] [set=status.seconds=true] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light] [contrast] [12h] [many] [t3] [en|pl|ru|…] [scale=1.5] [screen=1366x768] [scroll=300] [open=home] [set=status.seconds=true] [wall=picture.jpg] [accent=#rrggbb] [hover=Start]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene. `open`: what is to
 /// be open beside the whole bar, or what its pill tells.
 pub fn run(args: &[String]) -> Result<()> {
@@ -41,6 +42,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
         smooth_core::i18n::set_language(args.iter().find(|a| smooth_core::i18n::find(a).is_some()).map_or("en", |a| a.as_str()));
+        hover::ask(args);
         let gfx = Gfx::new()?;
         // `digits=٠` for the ones that the region of Windows would ask for.
         gfx.shared.set_locale(smooth_core::i18n::tag(), val("digits").and_then(|d| d.chars().next()).unwrap_or(smooth_core::i18n::zero()));
@@ -800,6 +802,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         let mut ui = Ui::new(p, st, ctx);
         views::draw(&mut ui, w);
         out = ui.done();
+        hover::light(p, st, &out);
         if let Some((r, q)) = out.ring {
             p.stroke(r, q, 2.0, st.pal.accent);
         }
@@ -825,12 +828,13 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
             p.fill(r, 0.8, st.pal.accent);
         }
         for (h, r) in &out.thumbs {
-            p.fill_gradient(views::previews_wide::filled(st, *h, *r), 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
+            p.fill_gradient(views::previews_wide::filled(st, *h, *r), views::nest::picture(st), &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
             p.inner(rect(r.x, r.y - scroll.min(h - r.h).max(0.0), r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
+                ui.nest.within(out.beside);
                 views::body(&mut ui, w);
                 if let Some(d) = st.pin_drag.as_ref().filter(|d| d.folder.is_some() == matches!(w, What::StartFolder(_))) {
                     for (i, tile) in d.tiles.iter().enumerate() {
@@ -842,6 +846,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                     }
                 }
                 let o = ui.done();
+                hover::light(p, st, &o);
                 if let Some((r, q)) = o.ring {
                     p.stroke(r, q, 2.0, st.pal.accent);
                 }
@@ -853,7 +858,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         }
         if let Some((r, h)) = out.day {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
+            p.inner(rect(r.x, r.y, r.w, h), |p| {
+                let mut ui = Ui::new(p, st, ctx);
+                views::day(&mut ui);
+                let o = ui.done();
+                hover::light(p, st, &o);
+            });
             p.unclip();
         }
     });
@@ -869,7 +879,7 @@ fn source(st: &State, sh: &Shared, mut ctx: Ctx, w: &What) -> Rect {
     let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
     let s = edge.seat(screen, r);
     let n = if *w == What::Start { 0.0 } else { 2.0 };
-    edge.place(screen, Seat { at: s.at + 5.0 + n * views::bar::SLOT, len: views::bar::SLOT, ..s })
+    edge.place(screen, Seat { at: s.at + views::bar::END + n * views::bar::SLOT, len: views::bar::SLOT, ..s })
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;

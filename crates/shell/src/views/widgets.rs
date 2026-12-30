@@ -657,7 +657,7 @@ fn screen(ui: &mut Ui, mut a: Rect) {
         ui.plate(bar, 8.0, c.card);
         let q = rect(bar.x, bar.bottom() - (bar.h * v).max(if v > 0.0 { 8.0 } else { 0.0 }), bar.w, (bar.h * v).max(8.0));
         if v > 0.0 {
-            ui.p.fill(q, 8.0, if d == day { c.accent } else { c.accent.alpha(0.38) });
+            ui.p.fill(q, ui.nest.fit(bar, 8.0), if d == day { c.accent } else { c.accent.alpha(0.38) });
         }
         ui.center(
             weekday_short(d.weekday()).trim_end_matches('.'),
@@ -732,6 +732,7 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     if shot.h <= 0.0 {
         return;
     }
+    ui.nest.put(shot, super::nest::picture(ui.st));
     ui.plate(shot, 9.0, ui.c.card);
     if w.minimized {
         if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
@@ -785,7 +786,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         for (p, r) in row.iter().zip(a.cut_top(88.0).columns(3, 8.0)) {
             let r = rect(r.x, r.y, r.w, r.h - 8.0);
             match st.icon(&format!("wall:{p}")) {
-                Some(b) => ui.p.image(&b, r, 12.0, 1.0),
+                Some(b) => ui.p.image(&b, r, ui.shape(r, 12.0), 1.0),
                 None => ui.plate(r, 12.0, ui.c.card),
             }
             let name = smooth_platform::util::file_stem(p);

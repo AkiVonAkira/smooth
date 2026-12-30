@@ -132,6 +132,7 @@ pub struct Spot {
     pub role: Role,
     /// Corner radius of the hover highlight; `None`: no highlight.
     pub glow: Option<f32>,
+    pub round: f32,
     /// A slider's value.
     pub value: f32,
     /// Shown in a bubble while hovering.
@@ -234,6 +235,7 @@ pub struct Out {
     pub pin_cells: Vec<Rect>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
+    pub beside: Option<crate::views::nest::Shape>,
     /// The same for the list of the day.
     pub day: Option<(Rect, f32)>,
     /// Where the wheel turns the leaves of the calendar.
@@ -274,6 +276,7 @@ pub struct Ui<'a, 'p> {
     pub c: Palette,
     pub out: Out,
     pub ctx: Ctx,
+    pub nest: crate::views::nest::Nest,
 }
 
 /// What depends on the screen the view is on.
@@ -296,12 +299,13 @@ pub enum Kind {
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
         p.mirror(st.rtl);
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+        Ui { p, st, c: st.pal, out: Out::default(), ctx, nest: crate::views::nest::Nest::new(st) }
     }
     /// What the view declared, where it really is on the page. Until then all places count from the side where one begins to
     /// read; whoever paints afterwards means the real ones too.
     pub fn done(self) -> Out {
         let mut out = self.out;
+        out.beside = out.body.and_then(|b| self.nest.beside(b.0));
         if self.p.mirrored() {
             out.mirror(self.p.size.0);
             self.p.mirror(false);
@@ -337,12 +341,17 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn card(&self, r: Rect) {
         self.plate(r, 16.0, self.c.card);
     }
+    /// The radius of a shape that others may lie in. `own`: far from everything, with corners fully round.
+    pub fn shape(&self, r: Rect, own: f32) -> f32 {
+        self.nest.put(r, self.nest.fit(r, own))
+    }
     /// A shape with a faint fill: a card, a field, a key.
     pub fn plate(&self, r: Rect, radius: f32, col: Color) {
-        plate(self.p, &self.c, r, radius, col);
+        plate(self.p, &self.c, r, self.shape(r, radius), col);
     }
     /// The same for the one that is on.
     pub fn chosen(&self, r: Rect, radius: f32, strength: f32) {
+        let radius = self.shape(r, radius);
         match self.c.edge {
             Some(_) => self.p.stroke(r.inset(1.0, 1.0), radius - 1.0, 2.0, self.c.accent),
             None => self.p.fill(r, radius, self.c.accent.alpha(strength)),
@@ -350,6 +359,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// The same in the colour of a song, fading towards the end of the line.
     pub fn wash(&self, r: Rect, radius: f32, tint: Color, to: f32) {
+        let radius = self.shape(r, radius);
         match self.c.edge {
             Some(_) => self.plate(r, radius, self.c.card),
             None => self.p.fill_gradient(r, radius, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(to))], true),
@@ -357,6 +367,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
+        let glow = self.shape(r, if glow > 0.0 { glow } else { 10.0 });
         self.out.spots.push(Spot {
             r,
             act,
@@ -365,6 +376,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             detail: String::new(),
             role: Role::Button,
             glow: Some(glow),
+            round: glow,
             value: 0.0,
             tip: None,
             drag: None,
@@ -386,7 +398,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             Kind::Normal => (self.c.track, self.c.text),
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };
-        let q = (r.h / 2.0).min(14.0);
+        let q = self.shape(r, (r.h / 2.0).min(14.0));
         if kind == Kind::Normal {
             self.plate(r, q, bg);
         } else {
@@ -415,7 +427,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         if on {
             self.p.fill(t, 12.0, self.c.accent);
         } else {
-            self.plate(t, 12.0, self.c.track);
+            plate(self.p, &self.c, t, 12.0, self.c.track);
         }
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
@@ -423,7 +435,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     /// A thick slider with an icon inside.
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) -> &mut Spot {
         let v = value.clamp(0.0, 1.0);
-        let q = r.h / 2.0;
+        let q = self.shape(r, r.h / 2.0);
         self.plate(r, q, self.c.track);
         let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
         self.p.fill(fill, q, self.c.accent);
@@ -438,6 +450,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
         self.plate(r, 12.0, self.c.well);
+        let q = crate::views::nest::inner(self.nest.fit(r, 12.0), 3.0);
         let (back, ink) = if self.c.edge.is_some() { (self.c.accent, self.c.on_accent) } else { (self.c.raised, self.c.text) };
         // Equal parts, unless one of the texts needs more. Then the others give of what they have to spare.
         let mut left = r.inset(3.0, 3.0);
@@ -449,11 +462,12 @@ impl<'a, 'p> Ui<'a, 'p> {
         for ((label, on, act), need) in items.iter().zip(need) {
             let cell = left.cut_left(if fair { even } else { need + spare });
             left.cut_left(3.0);
+            self.nest.put(cell, q);
             if *on {
-                self.p.fill(cell, 9.5, back);
+                self.p.fill(cell, q, back);
             }
             self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { ink } else { self.c.dim });
-            let s = self.spot(cell, label, 9.5, act.clone());
+            let s = self.spot(cell, label, q, act.clone());
             s.role = Role::Radio(*on);
         }
     }
