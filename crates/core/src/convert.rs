@@ -110,7 +110,8 @@ fn unit(s: &str) -> Option<(&'static str, f64)> {
 
 pub fn convert(query: &str, rates: &Rates, now: i64, comma: bool) -> Option<String> {
     let end = query.find(|c: char| !matches!(c, '+' | '-' | '.' | ',' | '0'..='9'))?;
-    let x = query[..end].replace(',', ".").parse::<f64>().ok()?;
+    let number = &query[..end];
+    let x = if comma { number.replace(',', ".") } else { calc::ungroup(number, ',', '.') }.parse::<f64>().ok()?;
     let rest = query[end..].replace('=', " = ");
     let mut parts = rest.split_whitespace();
     let from = parts.next()?.trim_start_matches('°').to_ascii_lowercase();
@@ -167,7 +168,7 @@ mod tests {
             ("1 ha in m²", "10000 m²"),
             ("36 km/h to m/s", "10 m/s"),
             ("1 MiB = KB", "1048.576 KB"),
-            ("1,5 h in min", "90 min"),
+            ("1.5 h in min", "90 min"),
             ("1 in in cm", "2.54 cm"),
         ] {
             assert_eq!(c(q).as_deref(), Some(v), "{q}")
@@ -175,6 +176,16 @@ mod tests {
         for q in ["2 km to kg", "1 m to min", "5 l to ft", "1 cup =", "1 km in mi extra", "5 usd to sek"] {
             assert_eq!(c(q), None)
         }
+    }
+    #[test]
+    fn conversion_separators_follow_locale() {
+        let rates = Rates::default();
+        let c = |s, comma| convert(s, &rates, 0, comma);
+        assert_eq!(c("1,000 km in mi", false), c("1000 km in mi", false));
+        assert_eq!(c("1,000.5 km in m", false).as_deref(), Some("1000500 m"));
+        assert_eq!(c("1,000 km in m", true).as_deref(), Some("1000 m"));
+        assert_eq!(c("1,5 h in min", true).as_deref(), Some("90 min"));
+        assert_eq!(c("1,5 h in min", false), None);
     }
     #[test]
     fn ecb_dates_and_retries() {

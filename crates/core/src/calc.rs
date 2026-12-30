@@ -30,7 +30,7 @@ pub fn eval(src: &str, comma: bool, points: bool) -> Option<f64> {
 
 /// `5,000` → `5000`. What is not grouped in thousands stays as it is: `1,5`, `0,500`. `part` stands between the thousands,
 /// `point` before the decimals.
-fn ungroup(s: &str, part: char, point: char) -> String {
+pub(crate) fn ungroup(s: &str, part: char, point: char) -> String {
     let number = |c: char| c.is_ascii_digit() || matches!(c, ',' | '.');
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
