@@ -316,6 +316,7 @@ pub enum Act {
     /// Change the settings for this screen, or for all.
     Only(Option<String>),
     /// Copy it and put it where the user was writing.
+    Emoji(&'static str),
     Paste(u64),
     StashCopy(u64),
     StashPin(u64),
@@ -414,6 +415,7 @@ pub enum Act {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum IconRef {
+    Emoji(&'static str),
     Glyph(char),
     App(String),
     File(String),

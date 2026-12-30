@@ -281,6 +281,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pin_drag = Some(d);
             What::Start
         }
+        "start-emoji" => {
+            start_query(st, ":fire");
+            What::Start
+        }
         "start-command" => {
             start_query(st, "empty recycle bin");
             What::Start

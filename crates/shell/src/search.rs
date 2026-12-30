@@ -1,4 +1,5 @@
 //! What typing in Start finds.
+mod emoji;
 use crate::state::*;
 use crate::ui::g;
 use smooth_core::i18n::{pair, tr};
@@ -147,8 +148,16 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     h
 }
 
+pub fn local(query: &str) -> Option<&str> {
+    let q = query.trim_start();
+    q.strip_prefix(':').or_else(|| q.split_once(char::is_whitespace).filter(|(prefix, _)| prefix.eq_ignore_ascii_case("emoji")).map(|(_, words)| words))
+}
+
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
+    if let Some(words) = local(query) {
+        return emoji::results(words);
+    }
     let q = query.trim();
     if q.is_empty() {
         return vec![];
@@ -290,6 +299,15 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn emoji_prefixes_stay_local() {
+        for query in [":fire", "emoji fire", "EMOJI Fire"] {
+            let hits = results(&state(), query);
+            assert!(matches!(hits[0].act, Act::Emoji("🔥")));
+            assert!(hits.iter().all(|h| matches!(h.act, Act::Emoji(_))));
+        }
+        assert!(results(&state(), ":unknownname").is_empty());
     }
     #[test]
     fn windows_by_title_or_owner() {

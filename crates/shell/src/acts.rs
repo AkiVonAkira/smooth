@@ -369,6 +369,7 @@ impl App {
                 self.st.only = key;
                 self.dirty |= topic::VIEW;
             }
+            Act::Emoji(symbol) => self.paste_kind(StashKind::Text(symbol.into()), false),
             Act::Paste(id) => self.paste(id),
             Act::StashCopy(id) => self.copy_item(id),
             Act::Words(path) => {

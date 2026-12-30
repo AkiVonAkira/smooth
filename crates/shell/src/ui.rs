@@ -533,6 +533,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             return;
         }
         let (k, b) = match i {
+            IconRef::Emoji(s) => return self.center(s, r, r.h * 0.68, 400, self.c.text),
             IconRef::Glyph(gl) => return self.p.icon(*gl, r, r.h * 0.56, self.c.text),
             IconRef::App(k) => (k, self.st.app_icon(k)),
             IconRef::File(k) => (k, self.st.icon(k)),

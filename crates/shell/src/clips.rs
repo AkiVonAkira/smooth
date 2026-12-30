@@ -317,8 +317,13 @@ impl App {
     }
     pub fn copy_item(&mut self, id: u64) {
         let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
+        self.copy_kind(k, true);
+    }
+    fn copy_kind(&mut self, k: StashKind, remember: bool) {
         if self.put(&k) {
-            self.keep(k);
+            if remember {
+                self.keep(k);
+            }
             self.close(true);
             self.say(tr("Copied"), "");
         }
@@ -341,15 +346,20 @@ impl App {
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.
     pub fn paste(&mut self, id: u64) {
         let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
+        self.paste_kind(k, true);
+    }
+    pub fn paste_kind(&mut self, k: StashKind, remember: bool) {
         let to = self.before();
         // Windows does not pass keys on to a program that may do more than we may.
         let blocked = to == 0 || !wins::exists(to) || wins::is_shell(wins::pid(util::hwnd(to))) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id());
         if blocked || self.run.hands_off {
-            return self.copy_item(id);
+            return self.copy_kind(k, remember);
         }
         // Moving up is for when nobody is looking any more.
         self.close(false);
-        self.keep(k.clone());
+        if remember {
+            self.keep(k.clone());
+        }
         self.pasting = Some(Pasting { what: Some(k), to, since: Instant::now(), there: None });
         self.later(Tick::Paste, 0);
     }

@@ -1054,7 +1054,7 @@ impl App {
             }
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
-                if self.st.cfg.search.files && q.chars().count() >= 2 {
+                if self.st.cfg.search.files && q.chars().count() >= 2 && crate::search::local(self.st.draft(Field::Search)).is_none() {
                     jobs::files(&self.link, q, self.st.cfg.search.everything);
                 }
             }
@@ -1853,7 +1853,7 @@ impl App {
                 }
             }
             Msg::Files(q, v) => {
-                if st.draft(Field::Search).trim() == q {
+                if st.draft(Field::Search).trim() == q && crate::search::local(st.draft(Field::Search)).is_none() {
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
                     st.results.extend(v.iter().map(crate::search::file_hit));
                     crate::search::sort(&mut st.results);
