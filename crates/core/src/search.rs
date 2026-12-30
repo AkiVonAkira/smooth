@@ -207,6 +207,8 @@ fn slip(q: &[char], name: &[char], spare: bool) -> bool {
     }
 }
 
+pub const PROGRAM_EXACT: i32 = 1000;
+
 /// An app by the file of its program, as people know it from elsewhere: `cmd`, `regedit`, `services.msc`. What only starts
 /// other programs says nothing about the app.
 pub fn program_score(query: &str, target: &str) -> Option<i32> {
@@ -218,7 +220,7 @@ pub fn program_score(query: &str, target: &str) -> Option<i32> {
         return None;
     }
     if one_of(&[name, file], query) {
-        return Some(1000);
+        return Some(PROGRAM_EXACT);
     }
     (query.len() > 1 && file.get(..query.len()).is_some_and(|f| f.eq_ignore_ascii_case(query))).then_some(290)
 }

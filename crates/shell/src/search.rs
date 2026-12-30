@@ -255,12 +255,13 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let habits = st.habits.lifts(q);
     let habit = |what: &str| habits.get(what).copied().unwrap_or(0);
     for a in st.apps.iter().filter(|a| !a.steam_alias && !a.id.starts_with("steam://rungameid/")) {
-        if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
+        let program = search::program_score(q, &a.target);
+        if let Some(s) = score(&a.name).max(program) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
-            let tier = if search::plain(&a.name) == key {
+            let tier = if program == Some(search::PROGRAM_EXACT) || search::plain(&a.name) == key {
                 Tier::AppExact
-            } else if search::at_word_start(&key, &a.name) {
+            } else if program.is_some() || search::at_word_start(&key, &a.name) {
                 Tier::AppPrefix
             } else {
                 Tier::AppOther
