@@ -1772,8 +1772,13 @@ impl App {
                 });
                 self.say(tr("The pins are in Start now"), "");
             }
-            Msg::Apps(v) => {
-                if st.apps == v {
+            Msg::Sources(index) => {
+                st.sources = index;
+                self.refresh_search();
+                self.dirty |= topic::SEARCH;
+            }
+            Msg::Apps(v, games) => {
+                if st.apps == v && st.steam_games == games {
                     return;
                 }
                 let gone = st.apps.iter().filter(|a| !v.iter().any(|b| b.id == a.id));
@@ -1787,6 +1792,7 @@ impl App {
                     st.icons.borrow_mut().retain(|k, _| !other.contains(k));
                     self.dirty |= topic::ICONS;
                 }
+                st.steam_games = games;
                 st.apps = v;
                 self.mend_pins();
                 self.windows();
@@ -2788,6 +2794,7 @@ impl App {
         }
         match w {
             What::Start => {
+                crate::search_sources::refresh(&self.link, &self.st.cfg.search, &mut self.st.sources);
                 self.st.start_folder = None;
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
@@ -2847,6 +2854,7 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.remove(&Field::Find);
                 let c = &self.st.cfg;
+                self.st.drafts.insert(Field::Projects, TextBox::new(&c.search.projects_dirs.join("; ")));
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }

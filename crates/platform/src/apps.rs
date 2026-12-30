@@ -276,42 +276,8 @@ pub fn uninstall(r: &Remove) -> std::result::Result<bool, String> {
 }
 
 const STEAM: &str = "steam://rungameid/";
-fn steam_libs() -> Vec<PathBuf> {
-    use smooth_core::feeds::vdf;
-    let Some(root) = reg_text(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath") else { return vec![] };
-    let mut libs = vec![PathBuf::from(&root)];
-    if let Some(t) = crate::util::read(PathBuf::from(&root).join("steamapps/libraryfolders.vdf")) {
-        libs.extend(vdf(&t, "path").into_iter().map(PathBuf::from));
-    }
-    let mut seen = std::collections::HashSet::new();
-    libs.retain(|p| seen.insert(p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()));
-    libs
-}
-/// Installed Steam games.
-pub fn steam() -> Vec<App> {
-    use smooth_core::feeds::vdf;
-    let mut out: Vec<App> = vec![];
-    let mut seen = std::collections::HashSet::new();
-    for l in steam_libs() {
-        for f in std::fs::read_dir(l.join("steamapps")).into_iter().flatten().flatten() {
-            let n = f.file_name().to_string_lossy().into_owned();
-            if !(n.starts_with("appmanifest_") && n.ends_with(".acf")) {
-                continue;
-            }
-            let Some(t) = crate::util::read(f.path()) else { continue };
-            if let (Some(id), Some(name)) = (vdf(&t, "appid").first(), vdf(&t, "name").first()) {
-                if name.starts_with("Steamworks") || !seen.insert(id.to_string()) {
-                    continue;
-                }
-                let place = vdf(&t, "installdir").first().map(|d| l.join("steamapps/common").join(d).to_string_lossy().replace('/', "\\")).unwrap_or_default();
-                let remove = Remove::Steam(id.to_string());
-                let id = format!("{STEAM}{id}");
-                out.push(App { id, name: name.to_string(), place, remove, ..Default::default() });
-            }
-        }
-    }
-    out
-}
+pub use crate::sources::steam::games as steam;
+use crate::sources::steam::steam_libs;
 
 fn item(id: &str) -> Result<IShellItem> {
     unsafe {

@@ -1,4 +1,5 @@
 //! The threads of T3 Code, from the database it keeps on this computer, and the limits it knows. Nothing is written there.
+use crate::sources::t3::{snapshot, Thread};
 use crate::sqlite::Db;
 use crate::util::{read as text, reg_text, system, utf16};
 use smooth_core::agents::Row;
@@ -34,7 +35,7 @@ pub fn stamp(root: &Path) -> Option<(u64, SystemTime)> {
 
 /// Only what has moved in the last days, and of a conversation nothing but its title.
 const THREADS: &CStr = c"
-SELECT t.thread_id, t.title,
+SELECT t.thread_id, t.title, strftime('%s', t.updated_at),
   (SELECT p.title FROM projection_projects p WHERE p.project_id = t.project_id),
   CASE json_extract(t.payload_json, '$.lineage.relationshipToParent')
     WHEN 'subagent' THEN json_extract(t.payload_json, '$.lineage.parentThreadId') END,
@@ -53,12 +54,12 @@ WHERE t.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || ?1 || ' days')
 
 /// `None` when there is no such database, or one of a version this does not understand.
 pub fn read(root: &Path) -> Option<Vec<Row>> {
+    Some(snapshot(root)?.iter().map(|t| t.row.clone()).collect())
+}
+
+pub(crate) fn query(root: &Path) -> Option<Vec<Thread>> {
     let rows = Db::open(&database(root))?.rows(THREADS, 2)?;
-    let row = |v: Vec<String>| {
-        let [id, title, project, parent, run, status, queued, request, background] = <[String; 9]>::try_from(v).ok()?;
-        Some(Row { id, title, project, parent, run, status, queued: queued == "1", request, background })
-    };
-    rows.into_iter().map(row).collect()
+    rows.into_iter().map(Thread::parse).collect()
 }
 
 /// The address that shows a thread in T3 Code.

@@ -70,7 +70,7 @@ fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, scor
     Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score }
 }
 
-fn app_hit(st: &State, app: &App, score: i32) -> Hit {
+pub(crate) fn app_hit(st: &State, app: &App, score: i32) -> Hit {
     let id = app.id.as_str();
     let game = id.starts_with("steam:");
     let mut h = hit(&app.name, "", IconRef::App(id.into()), if game { tr("Game") } else { tr("App") }, Act::Launch(id.into()), score);
@@ -97,7 +97,9 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
 }
 fn app_actions(st: &State, id: &str, app: Option<&App>) -> [Vec<(char, &'static str, Act)>; 3] {
     let mut run = vec![];
-    if !id.starts_with("steam:") {
+    if let Some(game) = id.strip_prefix("steam://rungameid/") {
+        run.push((g::GLOBE, "Steam Store", Act::Url(format!("https://store.steampowered.com/app/{game}/"))));
+    } else if !id.starts_with("steam:") {
         run.push((g::SHIELD, tr("Run as administrator"), Act::Admin(id.into())));
     }
     run.extend(app_place(id, app));
@@ -167,7 +169,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let score = |name: &str| search::score(q, name).max(mistaken(name));
     let habits = st.habits.lifts(q);
     let habit = |what: &str| habits.get(what).copied().unwrap_or(0);
-    for a in &st.apps {
+    crate::search_sources::append(st, q, &mut v);
+    for a in st.apps.iter().filter(|a| !a.id.starts_with("steam://rungameid/")) {
         if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;

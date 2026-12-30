@@ -539,6 +539,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         };
         match b {
             Some(b) => self.p.image_fit(&b, r, 1.0),
+            None if k.starts_with("steam://rungameid/") => self.p.icon(g::GAMEPAD, r, r.h * 0.56, self.c.text),
             None => letter(self.p, &self.c, &self.st.app_name(k), r),
         }
     }

@@ -93,7 +93,8 @@ pub enum Msg {
     Icon(String, Option<Pixels>),
     /// The id and the name of an app that is gone, or what went wrong.
     Uninstalled(String, String, Result<(), String>),
-    Apps(Vec<os::apps::App>),
+    Sources(crate::search_sources::Index),
+    Apps(Vec<os::apps::App>, Vec<os::apps::App>),
     /// Installed apps changed on this computer.
     AppsChanged,
     /// Something was written in our own folder, by us or by somebody else.
@@ -334,21 +335,21 @@ pub fn apps(link: &Link, folders: bool) {
             (&a.id, &a.name)
         }
         let shortcuts = smooth_core::tasks::steam_shortcuts(v.iter().map(key), games.iter().map(key));
-        for (g, shortcut) in games.into_iter().zip(shortcuts) {
+        for (g, shortcut) in games.iter().zip(shortcuts) {
             // Keep the Start shortcut and let the manifest supply the game folder.
             if let Some(i) = shortcut {
                 let a = &mut v[i];
                 if a.id == g.id && a.place.is_empty() {
-                    a.place = g.place;
+                    a.place.clone_from(&g.place);
                 }
             } else {
-                v.push(g);
+                v.push(g.clone());
             }
         }
         v.sort_by_cached_key(|a| smooth_core::search::plain(&a.name));
         // A newer scan has started in the meantime.
         if APPS.load(SeqCst) == turn {
-            link.send(Msg::Apps(v));
+            link.send(Msg::Apps(v, games));
         }
     });
 }

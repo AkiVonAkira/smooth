@@ -274,6 +274,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pin_drag = Some(d);
             What::Start
         }
+        "start-sources" => {
+            crate::search_sources::demo(st);
+            st.drafts.insert(Field::Search, TextBox::new("orbit"));
+            st.field = Some(Field::Search);
+            st.results = crate::search::results(st, "orbit");
+            What::Start
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);

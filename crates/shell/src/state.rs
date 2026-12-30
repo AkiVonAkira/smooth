@@ -180,6 +180,7 @@ pub enum Field {
     Words,
     /// The address of a search engine of one's own.
     Engine,
+    Projects,
     Filter,
     /// The search in what was copied.
     Clips,
@@ -376,6 +377,7 @@ pub enum Act {
     RunDialog,
     /// As administrator?
     Terminal(bool),
+    Program(String, String),
     Url(String),
     Reveal(String),
     /// Take a file off the list of those opened last. The file itself stays.
@@ -751,6 +753,8 @@ pub struct State {
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
+    pub sources: crate::search_sources::Index,
+    pub steam_games: Vec<os::apps::App>,
     pub results: Vec<Hit>,
     pub start_folder: Option<u32>,
     /// The folders that are open in the list of all apps.
@@ -950,6 +954,8 @@ impl State {
             month: false,
             drafts: Default::default(),
             field: None,
+            sources: Default::default(),
+            steam_games: vec![],
             results: vec![],
             start_folder: None,
             open_folders: Default::default(),

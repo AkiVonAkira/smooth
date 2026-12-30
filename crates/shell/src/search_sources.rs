@@ -1,0 +1,181 @@
+use crate::{
+    jobs::{Link, Msg},
+    state::{Act, Hit, IconRef, State},
+    ui::g,
+};
+use smooth_core::{
+    config::SearchCfg,
+    i18n::tr,
+    search::{encode, plain},
+};
+use smooth_platform::{
+    apps::App,
+    sources::{obsidian, t3, zed},
+    util,
+};
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+#[cfg(test)]
+mod tests;
+
+struct Item {
+    title: String,
+    key: String,
+    target: Target,
+}
+enum Target {
+    Thread { project: String, updated: i64, link: String },
+    Folder { exe: String, path: String },
+    Note(obsidian::Note),
+}
+
+impl Item {
+    fn new(title: String, target: Target) -> Self {
+        Self { key: plain(&title), title, target }
+    }
+    fn hit(&self, st: &State, score: i32) -> Hit {
+        let (kind, sub, icon, act, more) = match &self.target {
+            Target::Thread { project, updated, link } => {
+                ("T3 Code", format!("{project} · {}", crate::views::home::ago(st, *updated)), g::LINK, Act::Url(link.clone()), vec![(g::COPY, "Copy link", Act::Copy(link.clone()))])
+            }
+            Target::Folder { exe, path } => {
+                let quoted = format!("\"{path}\"");
+                let wt = std::env::var("LOCALAPPDATA").unwrap_or_default() + r"\Microsoft\WindowsApps\wt.exe";
+                (
+                    "Zed",
+                    path.clone(),
+                    g::CODE,
+                    Act::Program(exe.clone(), quoted.clone()),
+                    vec![
+                        (g::FOLDER, tr("File Explorer"), Act::Program(util::explorer(), quoted.clone())),
+                        (g::WINDOW, "Windows Terminal", Act::Program(wt, format!("-d {quoted}"))),
+                        (g::COPY, tr("Copy the path"), Act::Copy(path.clone())),
+                    ],
+                )
+            }
+            Target::Note(n) => {
+                let vault = n.root.file_name().unwrap_or_default().to_string_lossy();
+                let file = n.path.strip_prefix(&n.root).unwrap_or(&n.path).to_string_lossy().replace('\\', "/");
+                let uri = format!("obsidian://open?vault={}&file={}", encode(&vault), encode(&file));
+                let sub = match file.rsplit_once('/') {
+                    Some((dir, _)) => format!("{vault} · {dir}"),
+                    None => vault.into_owned(),
+                };
+                ("Obsidian", sub, g::EDIT, Act::Url(uri), vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(n.path.to_string_lossy().into_owned()))])
+            }
+        };
+        Hit { title: self.title.clone(), sub, icon: IconRef::Glyph(icon), kind, act, more, score }
+    }
+}
+
+#[derive(Default)]
+pub struct Index {
+    loading: bool,
+    threads: Vec<Item>,
+    folders: Vec<Item>,
+    notes: Option<(Instant, Arc<[Item]>)>,
+}
+
+pub fn refresh(link: &Link, cfg: &SearchCfg, old: &mut Index) {
+    if old.loading {
+        return;
+    }
+    old.loading = true;
+    let link = link.clone();
+    let cfg = cfg.clone();
+    let notes = old.notes.clone();
+    util::thread("start sources", move || {
+        let mut index = Index::default();
+        if cfg.t3 {
+            index.threads = t3::threads().into_iter().map(|(title, project, updated, link)| Item::new(title, Target::Thread { project, updated, link })).collect();
+        }
+        if let Some(exe) = cfg.zed.then(zed::executable).flatten() {
+            let mut seen = HashSet::new();
+            for path in zed::workspaces().into_iter().chain(zed::projects(&cfg.projects_dirs)) {
+                let Some(name) = path.file_name() else { continue };
+                let path_string = path.to_string_lossy().into_owned();
+                if seen.insert(path_string.replace('/', "\\").to_lowercase()) {
+                    index.folders.push(Item::new(name.to_string_lossy().into_owned(), Target::Folder { exe: exe.to_string_lossy().into_owned(), path: path_string }));
+                }
+            }
+        }
+        if cfg.obsidian {
+            index.notes = Some(notes.filter(|(at, _)| at.elapsed() < Duration::from_secs(60)).unwrap_or_else(|| {
+                let items = obsidian::notes().into_iter().filter_map(|n| Some(Item::new(n.path.file_stem()?.to_string_lossy().into_owned(), Target::Note(n)))).collect();
+                (Instant::now(), items)
+            }));
+        } else {
+            index.notes = notes;
+        }
+        link.send(Msg::Sources(index));
+    });
+}
+
+fn score(q: &str, key: &str) -> Option<i32> {
+    if key == q {
+        Some(989)
+    } else if key.starts_with(q) {
+        Some(980)
+    } else if key.contains(q) {
+        Some(970)
+    } else if q.split_whitespace().all(|w| key.contains(w)) {
+        Some(960)
+    } else {
+        None
+    }
+}
+
+pub fn append(st: &State, q: &str, out: &mut Vec<Hit>) {
+    let cfg = &st.cfg.search;
+    let q = plain(q);
+    if q.trim().is_empty() {
+        return;
+    }
+    let index = &st.sources;
+    let mut add = |items: &[Item]| {
+        let mut matches: Vec<_> = items
+            .iter()
+            .filter_map(|item| {
+                let s = score(&q, &item.key).or_else(|| match &item.target {
+                    Target::Thread { project, .. } => score(&q, &plain(project)).map(|s| 951 + (s - 960) / 4),
+                    _ => None,
+                })?;
+                Some((s, item))
+            })
+            .collect();
+        matches.sort_by_key(|(s, i)| (-s, i.title.len()));
+        out.extend(matches.into_iter().take(crate::views::start::ROWS).map(|(s, i)| i.hit(st, s)));
+    };
+    if cfg.t3 {
+        add(&index.threads);
+    }
+    if cfg.zed {
+        add(&index.folders);
+    }
+    if let Some((_, notes)) = index.notes.as_ref().filter(|_| cfg.obsidian) {
+        add(notes);
+    }
+    if cfg.steam {
+        for app in &st.steam_games {
+            let Some(score) = score(&q, &plain(&app.name)) else { continue };
+            let mut h = crate::search::app_hit(st, app, score);
+            h.sub = "Steam".into();
+            out.push(h);
+        }
+    }
+}
+
+pub fn demo(st: &mut State) {
+    st.sources.threads = vec![Item::new("Orbit controls".into(), Target::Thread { project: "Planetarium".into(), updated: util::now() - 720, link: "t3code://threads/demo/sample".into() })];
+    st.sources.folders = vec![Item::new("Orbit Studio".into(), Target::Folder { exe: "zed.exe".into(), path: r"C:\Samples\Orbit Studio".into() })];
+    st.sources.notes = Some((
+        Instant::now(),
+        Arc::from([Item::new("Orbit notes".into(), Target::Note(obsidian::Note { root: PathBuf::from(r"C:\Blue Sky"), path: PathBuf::from(r"C:\Blue Sky\Plans\Orbit notes.md") }))]),
+    ));
+    st.steam_games = vec![App { name: "Orbit Racers".into(), id: "steam://rungameid/80000001".into(), place: r"C:\Games\Orbit Racers".into(), ..Default::default() }];
+}

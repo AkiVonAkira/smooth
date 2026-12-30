@@ -4,6 +4,7 @@ use super::welcome::mark;
 use crate::ask::{Outcome, Who};
 mod batteries;
 mod limits;
+mod sources;
 
 use crate::state::*;
 use crate::ui::*;
@@ -455,6 +456,11 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "search.engine",
             "search.files",
             "search.everything",
+            "search.t3",
+            "search.zed",
+            "search.projects_dirs",
+            "search.obsidian",
+            "search.steam",
             "search.windows_start",
             "search.start_at",
             "search.start_size",
@@ -1052,6 +1058,7 @@ fn search(l: &mut List) {
     if cfg.search.files {
         l.toggle("Everything", tr("While that program is running, it finds the files, on all disks"), cfg.search.everything, |c| c.search.everything ^= true);
     }
+    sources::settings(l);
     l.section(tr("Start"));
     let look = |to: StartButton| Act::Set(Rc::new(move |c: &mut Config| c.bar.start_button = to));
     let now = cfg.bar.start_button;
