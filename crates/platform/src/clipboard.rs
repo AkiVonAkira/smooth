@@ -251,15 +251,9 @@ pub fn write_secret(owner: isize, t: &str) -> bool {
     write_as(owner, &Clip::Text(t.into()), true)
 }
 fn write_as(owner: isize, c: &Clip, secret: bool) -> bool {
-    let Some(_open) = Open::new(owner) else { return false };
-    write_open(c, secret)
-}
-
-fn write_open(c: &Clip, secret: bool) -> bool {
     unsafe {
-        if EmptyClipboard().is_err() {
-            return false;
-        }
+        let Some(_open) = Open::new(owner) else { return false };
+        let _ = EmptyClipboard();
         if secret {
             for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] {
                 // Better not copied than kept where nobody expects it.
@@ -288,58 +282,9 @@ fn write_open(c: &Clip, secret: bool) -> bool {
     }
 }
 
-pub struct Temporary {
-    previous: Option<Clip>,
-    sequence: u32,
-}
-
-impl Temporary {
-    pub fn replace(owner: isize, text: String) -> Option<Self> {
-        let _open = Open::new(owner)?;
-        if secret() {
-            return None;
-        }
-        let previous = if unsafe { CountClipboardFormats() } == 0 { None } else { Some(read_open()?) };
-        if !write_open(&Clip::Text(text), true) {
-            if let Some(c) = &previous {
-                write_open(c, false);
-            }
-            return None;
-        }
-        Some(Self { previous, sequence: unsafe { GetClipboardSequenceNumber() } })
-    }
-
-    fn restore_if_current(&self, sequence: u32, write: impl FnOnce(Option<&Clip>) -> bool) -> bool {
-        self.sequence != sequence || sequence == 0 || write(self.previous.as_ref())
-    }
-
-    pub fn restore(&self, owner: isize) -> bool {
-        let Some(_open) = Open::new(owner) else { return false };
-        self.restore_if_current(unsafe { GetClipboardSequenceNumber() }, |saved| match saved {
-            Some(c) => write_open(c, false),
-            None => unsafe { EmptyClipboard().is_ok() },
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn emoji_restores_only_the_clip_it_replaced() {
-        for previous in
-            [None, Some(Clip::Text("sample".into())), Some(Clip::Files(vec!["C:/Sample.txt".into()])), Some(Clip::Png(vec![1, 2])), Some(Clip::Image(Pixels { w: 1, h: 1, bgra: vec![0, 0, 0, 255] }))]
-        {
-            let temp = Temporary { previous: previous.clone(), sequence: 72 };
-            let mut clipboard = Some(Clip::Text("🔥".into()));
-            assert!(temp.restore_if_current(72, |c| {
-                clipboard = c.cloned();
-                true
-            }));
-            assert_eq!(clipboard, previous);
-            assert!(temp.restore_if_current(73, |_| panic!("a later copy must survive")));
-        }
-    }
     #[test]
     fn pages_with_passwords_are_told_apart() {
         assert!(from_passwords(b"https://passwords.google.com/entry/1?x=2\0"));

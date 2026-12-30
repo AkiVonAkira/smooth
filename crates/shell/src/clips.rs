@@ -23,10 +23,15 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
+enum Pending {
+    Clip(StashKind),
+    Emoji(&'static str),
+}
+
 /// On its way to where the user was writing.
 pub struct Pasting {
-    what: Option<StashKind>,
-    emoji: Option<String>,
+    what: Pending,
+    starting: bool,
     to: isize,
     since: Instant,
     /// Since when that window has the keyboard.
@@ -350,78 +355,70 @@ impl App {
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.
     pub fn paste(&mut self, id: u64) {
         let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
-        self.paste_kind(k, true);
+        self.queue_input(Pending::Clip(k));
     }
-    pub fn paste_kind(&mut self, k: StashKind, remember: bool) {
+    pub fn insert_emoji(&mut self, symbol: &'static str) {
+        self.queue_input(Pending::Emoji(symbol));
+    }
+    fn queue_input(&mut self, what: Pending) {
         let to = self.before();
         // Windows does not pass keys on to a program that may do more than we may.
-        let blocked = to == 0 || !wins::exists(to) || wins::is_shell(wins::pid(util::hwnd(to))) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id());
+        let blocked = to == 0
+            || !wins::exists(to)
+            || wins::is_shell(wins::pid(util::hwnd(to)))
+            || wins::elevated(wins::pid(util::hwnd(to))) && (matches!(what, Pending::Emoji(_)) || !wins::elevated(std::process::id()));
         if blocked || self.run.hands_off {
-            return self.copy_kind(k, remember);
+            return match what {
+                Pending::Clip(k) => self.copy_kind(k, true),
+                Pending::Emoji(symbol) => self.copy_kind(StashKind::Text(symbol.into()), false),
+            };
         }
         // Moving up is for when nobody is looking any more.
         self.close(false);
-        if remember {
+        if let Pending::Clip(k) = &what {
             self.keep(k.clone());
         }
-        let (what, emoji) = match k {
-            StashKind::Text(s) if !remember => {
-                wins::activate(to);
-                (None, Some(s))
-            }
-            other => (Some(other), None),
-        };
-        self.pasting = Some(Pasting { what, emoji, to, since: Instant::now(), there: None });
+        self.pasting = Some(Pasting { what, starting: true, to, since: Instant::now(), there: None });
         self.later(Tick::Paste, 0);
     }
     /// The next step on the way. It waits for the keys that chose it to be released: an Enter that is
     /// still down would repeat in the other window, and in a chat that sends the message.
     pub fn go_on_pasting(&mut self) {
         let Some(mut p) = self.pasting.take() else { return };
-        if let Some(k) = p.what.take() {
-            if !self.put(&k) {
-                return;
+        if p.starting {
+            if let Pending::Clip(k) = &p.what {
+                if !self.put(k) {
+                    return;
+                }
             }
+            p.starting = false;
             wins::activate(p.to);
         }
         if p.since.elapsed() > Duration::from_secs(3) || !wins::exists(p.to) {
-            if let Some(symbol) = p.emoji {
-                return self.copy_kind(StashKind::Text(symbol), false);
+            if let Pending::Emoji(symbol) = p.what {
+                return self.copy_kind(StashKind::Text(symbol.into()), false);
             }
             return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
         }
         if wins::foreground() != p.to {
             p.there = None;
-        } else if p.emoji.is_none() && keys::pasting_by_hand() {
+        } else if matches!(p.what, Pending::Clip(_)) && keys::pasting_by_hand() {
             // The user was quicker. It is on the clipboard already, so pressing it again would paste it twice.
             return;
         } else if !keys::busy() {
             // The window needs a moment to give the keyboard to the field that had it.
             if p.there.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(30) {
-                if let Some(symbol) = p.emoji {
-                    self.restore_after_paste();
-                    if self.restore_clipboard.is_some() {
-                        return;
+                if let Pending::Emoji(symbol) = p.what {
+                    if wins::elevated(wins::pid(util::hwnd(p.to))) || wins::foreground() != p.to || !keys::insert_unicode(symbol) {
+                        self.copy_kind(StashKind::Text(symbol.into()), false);
                     }
-                    let Some(saved) = clipboard::Temporary::replace(self.link_host(), symbol) else { return self.say("Clipboard unavailable", "The previous item could not be saved") };
-                    self.restore_clipboard = Some(saved);
-                    self.later(Tick::RestoreClipboard, 400);
+                    return;
                 }
                 return keys::paste();
             }
         }
         self.pasting = Some(p);
         self.after(Tick::Paste, 12);
-    }
-
-    pub fn restore_after_paste(&mut self) {
-        if let Some(saved) = self.restore_clipboard.as_ref() {
-            if saved.restore(self.link_host()) {
-                self.restore_clipboard = None;
-            } else {
-                self.later(Tick::RestoreClipboard, 100);
-            }
-        }
     }
 
     // A screenshot on offer.

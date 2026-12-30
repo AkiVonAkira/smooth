@@ -427,6 +427,20 @@ fn mask_key() -> bool {
     taken
 }
 
+fn unicode_events(text: &str) -> Vec<INPUT> {
+    text.encode_utf16()
+        .flat_map(|unit| {
+            [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP]
+                .map(|flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wScan: unit, dwFlags: flags, dwExtraInfo: OURS, ..Default::default() } } })
+        })
+        .collect()
+}
+
+pub fn insert_unicode(text: &str) -> bool {
+    let events = unicode_events(text);
+    unsafe { SendInput(&events, size_of::<INPUT>() as i32) as usize == events.len() }
+}
+
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     let mut flags = if up { KEYEVENTF_KEYUP } else { Default::default() };
     if matches!(v, VK_LEFT | VK_RIGHT | VK_LWIN) {
@@ -625,6 +639,21 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unicode_surrogates_and_zwj() {
+        for (text, units) in [("🔥", &[0xd83d, 0xdd25][..]), ("👩‍💻", &[0xd83d, 0xdc69, 0x200d, 0xd83d, 0xdcbb])] {
+            let events = unicode_events(text);
+            assert_eq!(events.len(), 2 * units.len());
+            for (i, event) in events.iter().enumerate() {
+                assert_eq!(event.r#type, INPUT_KEYBOARD);
+                let key = unsafe { event.Anonymous.ki };
+                assert_eq!(key.wVk.0, 0);
+                assert_eq!(key.wScan, units[i / 2]);
+                assert_eq!(key.dwFlags, if i % 2 == 0 { KEYEVENTF_UNICODE } else { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP });
+            }
+        }
+    }
+
     const ALL: On =
         On { win_only: false, win: true, their_start: false, alt_tab: true, volume: true, clips: true, search: true, notes: true, switching: false, above_tab: false, deaf: false, locked: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
