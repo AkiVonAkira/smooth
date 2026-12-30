@@ -34,6 +34,16 @@ impl State {
         }
         all
     }
+    /// The pins of every bar that change once they follow `order`, which all bars share. `moved`: an app that goes from one
+    /// bar to another. The others have to follow too, or `all_pins` puts the old order back after a restart.
+    pub fn pins_sorted(&self, moved: Option<(&str, isize, isize)>) -> Vec<(Option<String>, Vec<String>)> {
+        let sorted = |m: &isize| {
+            let mut pins = moved.map_or_else(|| self.pins_on(*m).to_vec(), |(id, from, to)| self.pins_moved(*m, id, from, to));
+            pins.sort_by_key(|p| self.order.iter().position(|o| o == p).unwrap_or(usize::MAX));
+            (pins != self.pins_on(*m)).then(|| (self.pins_of(*m).map(str::to_owned), pins))
+        };
+        self.bars.iter().filter_map(sorted).collect()
+    }
     pub fn typed_with(&mut self, now: os::keyboard::Now) -> Option<String> {
         let was = std::mem::replace(&mut self.keyboard, now);
         let now = &self.keyboard;
@@ -102,6 +112,30 @@ mod tests {
         st.cfg.bar.on_screen("strip", |s| s.recent = Some(2));
         list(&mut st);
         assert_eq!(ids(&st), ["pw", "xy"]);
+    }
+    #[test]
+    fn an_app_dragged_to_another_screen_keeps_its_place_after_a_restart() {
+        let mut st = two();
+        st.bars.push(3);
+        st.displays.push(Display { monitor: 3, key: "side".into(), name: "side".into() });
+        st.cfg.bar.apps_on = AppsOn::Own;
+        st.cfg.bar.set_pins(None, vec!["a".into(), "b".into()]);
+        st.cfg.bar.set_pins(Some("strip"), vec!["b".into()]);
+        st.cfg.bar.set_pins(Some("side"), vec!["a".into()]);
+        let shown = |st: &mut State| {
+            let pins = st.all_pins();
+            st.tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &[], &[]);
+            [1, 2, 3].map(|m| st.tasks_on(m).iter().map(|t| t.id.as_str()).collect::<String>())
+        };
+        assert_eq!(shown(&mut st), ["ab", "b", "a"]);
+        smooth_core::tasks::put(&mut st.order, &["b".into()], None);
+        for (on, pins) in st.pins_sorted(Some(("b", 2, 3))) {
+            st.cfg.bar.set_pins(on.as_deref(), pins);
+        }
+        assert_eq!(shown(&mut st), ["ba", "", "ba"]);
+        st.order.clear();
+        assert_eq!(shown(&mut st), ["ba", "", "ba"], "after a restart");
+        assert!(st.pins_sorted(None).is_empty());
     }
     #[test]
     fn numbers_beside_batteries_are_there_where_they_are_wanted() {

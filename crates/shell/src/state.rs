@@ -23,6 +23,7 @@ use smooth_core::tasks::{Aside, Task};
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -1288,7 +1289,7 @@ impl State {
     }
     /// The pinned tray icons, as they would be if the one on the pointer were let go now.
     pub fn tray_pins(&self) -> Vec<usize> {
-        let mut bar = std::borrow::Cow::Borrowed(&self.cfg.bar);
+        let mut bar = Cow::Borrowed(&self.cfg.bar);
         if let Some(d) = self.tray_drag.as_ref().filter(|d| d.to != TrayDrop::Keep) {
             d.pins(bar.to_mut());
         }
@@ -1319,8 +1320,8 @@ impl State {
     fn apps_beside_recent(&self, monitor: isize) -> Vec<Task> {
         // As it would be if the one on the pointer were let go now.
         let pins = match &self.app_drag {
-            Some(AppDrag { id, from, to: Some(to), .. }) => self.pins_moved(monitor, id, *from, *to),
-            _ => self.pins_on(monitor).to_vec(),
+            Some(AppDrag { id, from, to: Some(to), .. }) => Cow::Owned(self.pins_moved(monitor, id, *from, *to)),
+            _ => Cow::Borrowed(self.pins_on(monitor)),
         };
         if !self.own_only(monitor) {
             let others = self.bars.iter().any(|m| self.pins_of(*m).is_some());

@@ -1099,8 +1099,7 @@ impl App {
     /// Pin an app to the bar of another screen instead of this one.
     pub fn move_pin(&mut self, id: String, from: isize, to: isize) {
         let st = &self.st;
-        let new = [from, to].map(|m| (st.pins_of(m).map(str::to_owned), st.pins_moved(m, &id, from, to), st.pins_on(m)));
-        let new: Vec<_> = new.into_iter().filter(|(_, pins, were)| pins != were).map(|(on, pins, _)| (on, pins)).collect();
+        let new = st.pins_sorted(Some((&id, from, to)));
         let profile = st.profile(&id).cloned();
         self.set(|c| {
             new.into_iter().for_each(|(on, pins)| c.bar.set_pins(on.as_deref(), pins));
@@ -1121,12 +1120,7 @@ impl App {
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
         // The order is the same on all of them.
-        let st = &self.st;
-        let sorted = |m: &isize| {
-            let pins: Vec<String> = st.order.iter().filter(|o| st.pins_on(*m).contains(o)).cloned().collect();
-            (pins != st.pins_on(*m)).then(|| (st.pins_of(*m).map(str::to_owned), pins))
-        };
-        let changed: Vec<_> = st.bars.iter().filter_map(sorted).collect();
+        let changed = self.st.pins_sorted(None);
         if !changed.is_empty() {
             self.set(|c| changed.into_iter().for_each(|(on, pins)| c.bar.set_pins(on.as_deref(), pins)));
         }
