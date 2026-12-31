@@ -127,3 +127,50 @@ pub enum Place {
     UserFolder,
     CommonFolder,
 }
+
+/// A window that the taskbar would show: what makes an app of its process.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Window {
+    pub pid: u32,
+    pub title: String,
+    /// It has not answered for a while.
+    pub hung: bool,
+}
+
+/// Puts each process with the app it works for, as the panels do. Every process is in exactly one app. `system_root`: the
+/// folder of Windows, as `C:\Windows`. `gpu`: what some processes take of the graphics card together.
+pub fn apps(procs: Vec<Proc>, windows: &[Window], system_root: &str, gpu: impl Fn(&[u32]) -> f32) -> Vec<App> {
+    let _ = (procs, windows, system_root, &gpu);
+    todo!()
+}
+/// The lines of the list, in the order that is asked for.
+pub fn lines(apps: &[App], order: &Order) -> Vec<Line> {
+    lines_held(apps, order, &[])
+}
+/// The same, but what was shown in `was` keeps its place, and what is new comes at the end of its group: for while the
+/// pointer is over the list, so that nothing moves away under it.
+pub fn lines_held(apps: &[App], order: &Order, was: &[Pick]) -> Vec<Line> {
+    let _ = (apps, order, was);
+    todo!()
+}
+/// What each line stands for, to hold the order with; `None` for a group.
+pub fn picks(apps: &[App], lines: &[Line]) -> Vec<Option<Pick>> {
+    let _ = (apps, lines);
+    todo!()
+}
+/// How an app is doing, from its processes.
+pub fn status(procs: &[Proc]) -> Status {
+    let _ = procs;
+    todo!()
+}
+
+/// Whether Task Manager keeps an entry in `Explorer\StartupApproved` switched on. Without a value it is on.
+pub fn approved(value: Option<&[u8]>) -> bool {
+    let _ = value;
+    todo!()
+}
+/// The value that switches it on or off. `now`: the time as Windows counts it, kept for when it was switched off.
+pub fn approval(on: bool, now: u64) -> [u8; 12] {
+    let _ = (on, now);
+    todo!()
+}
