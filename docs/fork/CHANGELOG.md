@@ -3,6 +3,20 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## 0.7.109
+
+### Added
+
+- With several screens the wallpaper panel shows them as they stand on the desk, each with its
+  wallpaper. The marked one changes. Click another to change that one instead.
+
+### Fixed
+
+- Wallpaper Engine is told its own number of the screen, so the right one changes.
+- The bar and its glass took the wallpaper of the first screen for every screen while Wallpaper
+  Engine numbers its screens.
+- The list of wallpapers keeps its order while the panel is open.
+
 ## 0.7.108
 
 ### Added
