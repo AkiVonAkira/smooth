@@ -3,6 +3,14 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## 0.7.106
+
+### Changed
+
+- The bar is there a few seconds after signing in. Windows starts programs one after another, and
+  with many of them the bar came minutes later. Now a task of its own starts it. The switch in the
+  settings works as before.
+
 ## 0.7.105
 
 ### Changed

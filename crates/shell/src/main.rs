@@ -27,7 +27,7 @@ mod update;
 mod views;
 mod win;
 
-use smooth_platform::{taskbar, util};
+use smooth_platform::{signin, taskbar, util};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows::Win32::UI::HiDpi::*;
@@ -97,6 +97,10 @@ fn main() {
 }
 
 fn run(trial: bool) {
+    let var = |k: &str| std::env::var(k).ok();
+    if !trial && var("SMOOTH_TEST").is_none() && std::env::current_exe().is_ok_and(|me| signin::out_of_job(&me)) {
+        return;
+    }
     let since = Instant::now();
     while !guard::alone() {
         // One that is about to end no longer answers. Then this one takes its place.
@@ -105,7 +109,6 @@ fn run(trial: bool) {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    let var = |k: &str| std::env::var(k).ok();
     let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
     let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
     if !trial {
@@ -113,7 +116,7 @@ fn run(trial: bool) {
         taskbar::give_back(PATIENCE);
         guard::start();
         if !how.hands_off {
-            install::mend_autostart();
+            util::thread("sign-in", install::mend_autostart);
         }
     }
     let before = std::panic::take_hook();
