@@ -3,6 +3,15 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## 0.7.110
+
+### Added
+
+- A task manager in the look of Smooth: programs with the processes that belong to them, a search, graphs
+  of the last minute, and a switch for everything that starts when you sign in. The buttons for the Task
+  Manager open it. Settings, General has a switch back to the one of Windows.
+- Ctrl+Shift+Esc can open it, too. That is off until you switch it on under Settings, Keys.
+
 ## 0.7.109
 
 ### Added

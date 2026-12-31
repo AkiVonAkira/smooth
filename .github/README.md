@@ -24,6 +24,11 @@ unused. Hold a row to end it. The graphics card also shows clocks, power and fan
 
 ![The panel of the memory](../docs/fork/images/memory.png)
 
+**A task manager.** Programs with the processes that belong to them, a search by name, number or path, graphs of the last minute, and a switch for
+everything that starts at sign-in. It is a process of its own: nothing of it runs while it is closed.
+
+![The task manager](../docs/fork/images/tasks.png)
+
 **An island for Steam.** Your games as covers, the ones played last, downloads and your own status. It reads Steam's files on your computer and asks no server.
 
 ![The Steam panel](../docs/fork/images/steam.png)
