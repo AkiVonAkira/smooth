@@ -26,6 +26,7 @@ pub mod keyboard;
 pub mod keys;
 pub mod media;
 pub mod net;
+mod net_apps;
 pub mod night;
 pub mod notify;
 pub mod ocr;

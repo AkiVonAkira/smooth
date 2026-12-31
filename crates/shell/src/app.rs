@@ -962,6 +962,7 @@ impl App {
                     celsius: card || gpu && self.st.cfg.bar.gpu == GpuShows::Temperature,
                     top: self.shown.panel.as_ref().and_then(|p| listed_by(&p.what)).map(|by| (by, self.st.wins.iter().map(|w| w.pid).collect())),
                     open: self.st.programs.open.clone(),
+                    net_apps: widget == Some(Island::Network),
                 };
                 let _ = self.to.stats.send(Some(ask));
             }

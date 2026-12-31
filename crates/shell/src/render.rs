@@ -1203,6 +1203,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         up: 9.2e4,
         adapter: String::new(),
         gpus: vec![gpu(1, "Example Graphics 9000 XT", 0.34, 6 * GB + GB / 5, 24 * GB, Some(52.0)), gpu(2, "Example UHD Graphics", 0.03, GB / 2, 16 * GB, None)],
+        net_apps: [(r"C:\Apps\msedge.exe", 1.3e6, 1), (r"C:\Windows\explorer.exe", 6.1e4, 2), (r"C:\Windows\notepad.exe", 0.0, 3)]
+            .map(|(exe, down, connections)| os::stats::NetApp { exe: exe.into(), down, up: 0.0, connections })
+            .into(),
         ..Default::default()
     };
     st.adapters = [("1", "Ethernet"), ("2", "VPN"), ("3", "Wi-Fi")].map(|(id, name)| os::stats::Adapter { id: id.into(), name: name.into() }).into();

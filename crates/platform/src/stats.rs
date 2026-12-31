@@ -5,7 +5,7 @@ pub use crate::gpu::Gpu;
 use crate::util::{process_path, text};
 use smooth_core::flow::{Count, Flow};
 use smooth_core::stats::{entries, Entry, Sample};
-pub use smooth_core::stats::{By, Instance, Process};
+pub use smooth_core::stats::{By, Instance, NetApp, Process};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -54,6 +54,7 @@ pub struct Stats {
     pub adapter: String,
     /// The one that stands for all comes first.
     pub gpus: Vec<Gpu>,
+    pub net_apps: Vec<NetApp>,
 }
 /// What is wanted besides the load of the processor, the memory and the traffic.
 #[derive(Clone, Debug, Default)]
@@ -70,6 +71,7 @@ pub struct Ask {
     pub top: Option<(By, HashSet<u32>)>,
     /// The program whose parts are wanted, too.
     pub open: Option<String>,
+    pub net_apps: bool,
 }
 
 #[derive(Default)]
@@ -89,6 +91,7 @@ pub struct Sampler {
     top_at: Option<Instant>,
     cards: Cards,
     utility: Option<Utility>,
+    network: crate::net_apps::Watch,
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -156,13 +159,22 @@ impl Sampler {
             self.cards.rest();
             vec![]
         };
+        let net_apps = if ask.net_apps {
+            self.network.look(6)
+        } else {
+            {
+                self.network = Default::default();
+                vec![]
+            }
+        };
         let uptime = unsafe { GetTickCount64() } as i64 / 1000;
-        Stats { cpu, uptime, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, adapter, gpus, ..Default::default() }
+        Stats { cpu, uptime, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, adapter, gpus, net_apps, ..Default::default() }
     }
     /// Nobody looks any more: let go of what is held open.
     pub fn rest(&mut self) {
         self.cards.rest();
         self.utility = None;
+        self.network = Default::default();
         self.clear_top();
     }
 

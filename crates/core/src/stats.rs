@@ -8,6 +8,20 @@ pub struct Instance {
     /// When it was started; 0 if nobody knows.
     pub started: u64,
 }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NetApp {
+    pub exe: String,
+    /// Bytes per second.
+    pub down: f64,
+    pub up: f64,
+    pub connections: u32,
+}
+/// The busiest first, then who has the most connections.
+pub fn by_traffic(apps: &mut [NetApp]) {
+    apps.sort_by(|a, b| (b.down + b.up).total_cmp(&(a.down + a.up)).then(b.connections.cmp(&a.connections)).then_with(|| a.exe.cmp(&b.exe)));
+}
+
 /// A program and all that works for it.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Process {
@@ -191,6 +205,14 @@ pub fn may_end(p: &Process, windows: &str, own: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_uses_the_network_most_comes_first() {
+        let app = |exe: &str, down: f64, connections| NetApp { exe: exe.into(), down, up: 0.0, connections };
+        let mut all = [app("a", 0.0, 2), app("busy", 150.0, 1), app("b", 0.0, 5)];
+        by_traffic(&mut all);
+        assert_eq!(all.map(|a| a.exe), ["busy", "b", "a"]);
+    }
     fn sample(pid: u32, parent: u32, exe: &str, cpu: f32, memory: u64) -> Sample {
         Sample { id: Instance { pid, started: pid as u64 }, parent, exe: exe.into(), cpu, memory }
     }

@@ -16,6 +16,9 @@ use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
 const TRANSPORT: f32 = 44.0;
+const NET_APPS: usize = 6;
+const NET_HEAD: f32 = 30.0;
+const NET_ROW: f32 = 34.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -47,7 +50,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
                 let above = PAD * 2.0 + 30.0 + above;
                 (340.0, above + programs::height(st, max - above))
             }
-            Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
+            Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0 + 12.0 + NET_HEAD + NET_APPS as f32 * NET_ROW),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (super::limits_pooled::width(st), (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
@@ -140,12 +143,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 ui.p.chart(r.inset(12.0, 16.0), &h, 2.0, col, k == 0);
             }
             ui.right(&speed(bar, peak as f64), rect(r.x, r.y + 5.0, r.w - 10.0, 14.0), 10.5, 400, c.faint);
-            for (r, (key, l, v, col)) in a.columns(2, 10.0).into_iter().zip([("down", tr("Download"), st.stats.down, c.accent), ("up", tr("Upload"), st.stats.up, c.good)]) {
+            for (r, (key, l, v, col)) in a.cut_top(66.0).columns(2, 10.0).into_iter().zip([("down", tr("Download"), st.stats.down, c.accent), ("up", tr("Upload"), st.stats.up, c.good)]) {
                 ui.card(r);
                 ui.p.circle(r.x + 17.0, r.y + 21.0, 4.0, col);
                 ui.text(l, rect(r.x + 28.0, r.y + 11.0, r.w - 34.0, 18.0), 12.0, 400, c.dim);
                 ui.number(key, &speed(bar, v), rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), Ui::style(15.0, 600, c.text, Align::Left));
             }
+            a.cut_top(12.0);
+            net_apps(ui, a);
         }
         Island::Disk => {
             meter_title(ui, &mut a, tr("Disks"), "");
@@ -283,6 +288,28 @@ const WEATHER: f32 = PAD * 2.0 + 64.0 + 8.0 + 46.0 + 10.0 + 92.0 + 10.0;
 const FORECAST: f32 = 27.0;
 fn forecast(st: &State, max: f32) -> usize {
     st.weather.as_ref().map_or(0, |w| w.days.len()).min(((max - WEATHER) / FORECAST) as usize)
+}
+
+fn net_apps(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    ui.text("Using the network", a.cut_top(NET_HEAD), 12.5, 600, c.dim);
+    if st.stats.net_apps.is_empty() {
+        return ui.center("Nothing is connected", a.cut_top(NET_ROW), 12.5, 400, c.faint);
+    }
+    for p in st.stats.net_apps.iter().take(NET_APPS) {
+        let mut r = a.cut_top(NET_ROW);
+        ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
+        r.cut_left(10.0);
+        let rate = p.down + p.up;
+        let says = match p.connections {
+            _ if rate >= 1.0 => speed(&st.cfg.bar, rate),
+            1 => "1 connection".into(),
+            n => format!("{n} connections"),
+        };
+        let name = crate::programs::name(st, &p.exe);
+        ui.right(&says, r.cut_right(100.0), 12.5, if rate >= 1.0 { 600 } else { 400 }, if rate >= 1.0 { c.text } else { c.dim });
+        ui.text(&name, r, 13.0, 400, c.text);
+    }
 }
 
 fn weather(ui: &mut Ui, mut a: Rect) {
