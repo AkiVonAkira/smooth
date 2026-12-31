@@ -2000,16 +2000,14 @@ impl App {
                     self.dirty |= topic::WALL;
                 }
             }
-            Msg::DesktopChanged => self.wallpaper(),
-            Msg::Wallpapers(v, installed, running, active, recent) => {
-                st.wallpapers = v;
-                st.wall_engine = installed;
-                st.wall_engine_running = running;
-                st.wall_active = active;
-                st.wall_recent = recent;
-                if running {
-                    st.wall_tab = WallTab::Engine;
+            Msg::DesktopChanged => {
+                self.wallpaper();
+                if self.panel() == Some(&What::Widget(Island::Wallpaper)) {
+                    jobs::wallpapers(&self.link, self.st.cfg.bar.wallpaper_engine);
                 }
+            }
+            Msg::Wallpapers(w) => {
+                st.take_wallpapers(w);
                 self.dirty |= topic::WALL;
             }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
@@ -2125,6 +2123,7 @@ impl App {
     /// The screens that get a bar. Notes on the way which ones there are to choose from.
     fn monitors(&mut self) -> Vec<util::Monitor> {
         let all = util::monitors();
+        self.st.place_wall_screens(&all);
         let displays = Display::list(&all, &util::monitor_names());
         if self.st.displays != displays {
             self.st.displays = displays;
@@ -2940,7 +2939,10 @@ impl App {
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather => self.st.forecast = 0,
-            What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link, self.st.cfg.bar.wallpaper_engine),
+            What::Widget(Island::Wallpaper) => {
+                (self.st.wall_target, self.st.wall_sorted) = (None, false);
+                jobs::wallpapers(&self.link, self.st.cfg.bar.wallpaper_engine)
+            }
             What::Widget(Island::Steam) => {
                 // Steam may have fetched a cover since it was looked for.
                 self.st.icons.borrow_mut().retain(|k, b| b.is_some() || !crate::icons::of_game(k));

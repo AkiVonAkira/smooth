@@ -126,13 +126,21 @@ pub fn set(path: &str, x: i32, y: i32) -> bool {
 /// Change the wallpaper on a monitor, routing Wallpaper Engine `project.json` files through `-control openWallpaper`.
 pub fn set_on(path: &str, x: i32, y: i32, monitor_index: Option<u32>) -> bool {
     if smooth_core::wallpaper_engine::is_project(path) {
-        return crate::wallpaper_engine::set(path, monitor_index);
+        let at = desktop().ok().and_then(|d| monitor(&d, x, y)).map(|m| m.to_string()).unwrap_or_default();
+        return crate::wallpaper_engine::set(path, &at, monitor_index);
     }
     let change = |d: IDesktopWallpaper| match monitor(&d, x, y) {
         Some(m) => unsafe { d.SetWallpaper(&m, &HSTRING::from(path)) },
         None => unsafe { d.SetWallpaper(PCWSTR::null(), &HSTRING::from(path)) },
     };
     desktop().and_then(change).is_ok()
+}
+
+/// What is chosen for the screen at a point: a project while Wallpaper Engine runs, or else the picture of Windows.
+pub fn chosen(x: i32, y: i32) -> Option<String> {
+    let d = desktop().ok()?;
+    let m = monitor(&d, x, y)?;
+    crate::wallpaper_engine::selected_on(&m.to_string()).or_else(|| unsafe { d.GetWallpaper(&m) }.ok().map(take).filter(|p| !p.is_empty()))
 }
 
 /// All active wallpaper paths (Wallpaper Engine projects when running, plus Windows monitor wallpapers).

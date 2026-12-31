@@ -653,18 +653,21 @@ impl App {
                     self.say("Wallpaper Engine runs as administrator", "Run Smooth as administrator or lower Wallpaper Engine priority");
                     return;
                 }
-                let single = self.screens.len() <= 1;
-                if single {
-                    self.st.wall_active.clear();
-                }
-                self.st.mark_wall_used(&p);
+                let target = self.st.wall_target(at.monitor);
+                let many = self.st.wall_screens.len() > 1;
+                let Some(i) = self.st.wall_screens.iter().position(|s| s.monitor == target) else { return };
+                let s = &mut self.st.wall_screens[i];
+                s.path = Some(p.clone());
+                let (x, y) = (s.at.cx() as i32, s.at.cy() as i32);
+                let idx = many.then_some(i as u32);
                 self.dirty |= topic::WALL;
-                let (x, y) = self.screen(at.monitor).map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-                let idx = (!single).then(|| self.screens.iter().position(|s| s.m.id == at.monitor).map(|i| i as u32)).flatten();
                 util::thread("set wallpaper", move || {
                     wallpaper::set_on(&p, x, y, idx);
                 });
-                jobs::wallpapers(&self.link, self.st.cfg.bar.wallpaper_engine);
+            }
+            Act::WallScreen(m) => {
+                self.st.wall_target = Some(m);
+                self.dirty |= topic::WALL;
             }
             Act::WallTab(t) => {
                 self.st.wall_tab = t;

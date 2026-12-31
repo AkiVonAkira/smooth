@@ -55,7 +55,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (super::limits_pooled::width(st), (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
-            Island::Wallpaper => (440.0, 460.0f32.min(max)),
+            Island::Wallpaper => (440.0, (460.0 + if st.wall_screens.len() > 1 { WALL_MAP + 12.0 } else { 0.0 }).min(max)),
             Island::Tray => super::quick::tray_size(st, ctx),
             Island::Steam => super::steam::size(st, ctx),
             Island::Apps => {
@@ -181,6 +181,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let engine_running = show_engine && st.wall_engine_running;
             let engine_installed = show_engine && st.wall_engine;
             title(ui, &mut a, tr("Wallpaper"), if engine_running { "Wallpaper Engine" } else { "" });
+            if st.wall_screens.len() > 1 {
+                wall_screens(ui, a.cut_top(WALL_MAP));
+                a.cut_top(12.0);
+            }
             let has_engine = show_engine && (st.wall_engine || st.wallpapers.iter().any(|(p, _)| smooth_core::wallpaper_engine::is_project(p)));
             if has_engine && !engine_running {
                 let tabs = [
@@ -223,6 +227,49 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         _ => {}
     }
+}
+
+const WALL_MAP: f32 = 124.0;
+fn wall_screens(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let target = st.wall_target(ui.ctx.monitor);
+    ui.plate(r, 14.0, c.card);
+    let mut a = r.inset(12.0, 12.0);
+    let map = a.cut_left(a.w * 0.56);
+    a.cut_left(14.0);
+    for (s, p) in st.wall_screens.iter().zip(desk(&st.wall_screens, map)) {
+        // Left stays left, also where one reads from the right.
+        let p = if ui.p.mirrored() { rect(map.x + map.right() - p.right(), p.y, p.w, p.h) } else { p };
+        match s.path.as_ref().and_then(|p| st.icon(&format!("wall:{p}"))) {
+            Some(b) => ui.p.image(&b, p, 5.0, 1.0),
+            None => ui.p.fill(p, 5.0, c.track),
+        }
+        let on = s.monitor == target;
+        if on {
+            ui.p.stroke(p.inset(-2.0, -2.0), 7.0, 2.0, c.accent);
+        }
+        let name = st.displays.iter().find(|d| d.monitor == s.monitor).map_or("", |d| &d.name).to_string();
+        ui.spot(p, &name, 5.0, Act::WallScreen(s.monitor)).role = Role::Radio(on);
+    }
+    let name = st.displays.iter().find(|d| d.monitor == target).map_or("", |d| &d.name);
+    let shows = st.wall_on(target).map(|p| {
+        let known = st.wallpapers.iter().find(|(x, _)| smooth_core::wallpaper_engine::same_path(x, p));
+        known.map_or_else(|| smooth_platform::util::file_stem(p), |(_, title)| title.clone())
+    });
+    let mut t = a.center(a.w, 58.0);
+    ui.text("Changing", t.cut_top(18.0), 11.5, 400, c.faint);
+    ui.text(name, t.cut_top(21.0), 13.5, 600, c.text);
+    ui.text(&shows.unwrap_or_default(), t, 12.0, 400, c.dim);
+}
+/// Where each of them lies in `map`, in its real proportion.
+fn desk(all: &[WallScreen], map: Rect) -> Vec<Rect> {
+    const GAP: f32 = 4.0;
+    let edge = |f: fn(&Rect) -> f32, pick: fn(f32, f32) -> f32| all.iter().map(|s| f(&s.at)).reduce(pick).unwrap_or(0.0);
+    let (x, y) = (edge(|r| r.x, f32::min), edge(|r| r.y, f32::min));
+    let (w, h) = (edge(|r| r.right(), f32::max) - x, edge(|r| r.bottom(), f32::max) - y);
+    let k = (map.w / w.max(1.0)).min(map.h / h.max(1.0));
+    let (left, top) = (map.x + (map.w - w * k) / 2.0, map.y + (map.h - h * k) / 2.0);
+    all.iter().map(|s| rect(left + (s.at.x - x) * k, top + (s.at.y - y) * k, s.at.w * k, s.at.h * k).inset(GAP / 2.0, GAP / 2.0)).collect()
 }
 
 /// The apps there was no room for on the bar.
@@ -843,6 +890,7 @@ pub fn body(ui: &mut Ui, w: &What) {
     if *w != What::Widget(Island::Wallpaper) {
         return;
     }
+    let on = st.wall_on(st.wall_target(ui.ctx.monitor));
     for row in st.shown_wallpapers().chunks(3) {
         for ((p, name), r) in row.iter().zip(a.cut_top(88.0).columns(3, 8.0)) {
             let r = rect(r.x, r.y, r.w, r.h - 8.0);
@@ -850,7 +898,7 @@ pub fn body(ui: &mut Ui, w: &What) {
                 Some(b) => ui.p.image(&b, r, ui.shape(r, 12.0), 1.0),
                 None => ui.plate(r, 12.0, ui.c.card),
             }
-            if st.is_wall_active(p) {
+            if on.is_some_and(|x| smooth_core::wallpaper_engine::same_path(x, p)) {
                 ui.p.stroke(r.inset(1.0, 1.0), 11.0, 2.0, ui.c.accent);
             }
             ui.spot(r, name, 12.0, Act::Wallpaper(p.clone()));
@@ -864,6 +912,48 @@ mod tests {
     use crate::ui::tests::Easel;
     use smooth_core::feeds::{Day, Sky, Weather};
 
+    #[test]
+    fn another_screen_can_be_chosen_on_the_map() {
+        let mut st = example();
+        let at = [(1, rect(0.0, 0.0, 3440.0, 1440.0)), (2, rect(-1440.0, -527.0, 1440.0, 2560.0)), (3, rect(470.0, -1440.0, 2560.0, 1440.0))];
+        st.wall_screens = at.map(|(monitor, at)| WallScreen { monitor, at, path: None }).to_vec();
+        assert_eq!(st.wall_target(3), 3, "the screen of the panel");
+        let pos = |st: &State| desk(&st.wall_screens, rect(0.0, 0.0, 200.0, 100.0));
+        let [main, left, top] = pos(&st)[..] else { panic!() };
+        assert!(left.right() <= main.x && top.bottom() <= main.y && left.h > left.w && main.w > top.w);
+        assert!([main, left, top].iter().all(|r| r.x >= 0.0 && r.y >= 0.0 && r.right() <= 200.0 && r.bottom() <= 100.0));
+
+        let w = What::Widget(Island::Wallpaper);
+        let ctx = Ctx { monitor: 1, ..crate::ui::tests::screen(1080.0) };
+        let area = size(&st, ctx, &w);
+        let out = Easel::new().draw(&st, ctx, area, |ui| draw(ui, &w));
+        let chosen: Vec<_> = out
+            .spots
+            .iter()
+            .filter_map(|s| match (&s.act, s.role) {
+                (Act::WallScreen(m), Role::Radio(on)) => Some((*m, on)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(chosen, [(1, true), (2, false), (3, false)]);
+
+        st.wall_target = Some(2);
+        assert_eq!(st.wall_target(1), 2);
+        st.wall_screens.remove(1);
+        assert_eq!(st.wall_target(1), 1, "it was unplugged");
+    }
+    #[test]
+    fn the_wallpapers_stay_where_they_are_while_one_chooses() {
+        let mut st = example();
+        let of = |p: &str| (p.to_string(), p.to_string());
+        let walls = |on: &str| crate::jobs::Walls { list: ["a", "b", "c", "d"].map(of).to_vec(), on: vec![(2, on.into())], recent: vec!["c".into()], ..Default::default() };
+        let order = |st: &State| st.wallpapers.iter().map(|w| w.0.clone()).collect::<String>();
+        st.wall_screens = [1, 2].map(|monitor| WallScreen { monitor, at: rect(0.0, 0.0, 1.0, 1.0), path: None }).to_vec();
+        st.take_wallpapers(walls("d"));
+        assert_eq!((order(&st).as_str(), st.wall_on(2), st.wall_on(1)), ("dcab", Some("d"), None));
+        st.take_wallpapers(walls("b"));
+        assert_eq!((order(&st).as_str(), st.wall_on(2)), ("dcab", Some("b")));
+    }
     #[test]
     fn limits_fit_the_last_warning_and_scroll_only_at_the_screen_edge() {
         let mut st = example();

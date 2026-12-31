@@ -128,6 +128,15 @@ pub fn recent_projects() -> Vec<String> {
         .collect()
 }
 
+/// The wallpaper that the running Wallpaper Engine shows on `monitor_id`, as `choices` names it.
+pub fn selected_on(monitor_id: &str) -> Option<String> {
+    let inst = running()?;
+    let cfg = std::fs::read_to_string(inst.dir.join("config.json")).ok()?;
+    let user = username();
+    let p = core::canonical_project(&core::selected_wallpaper(&cfg, &user, monitor_id, &inst.dir)?, Path::is_file);
+    Some(if core::is_project(&p) { core::preferred_path(&p, &cfg, &user, &inst.dir).replace('/', "\\") } else { p })
+}
+
 /// Preview image path for the wallpaper Wallpaper Engine is currently showing on `monitor_id`.
 pub fn active(monitor_id: &str) -> Option<String> {
     let inst = running()?;
@@ -263,22 +272,26 @@ pub fn is_elevated_mismatch() -> bool {
 
 /// Tells Wallpaper Engine to open `path` (always `project.json` for projects, never `scene.pkg`)
 /// via its documented `-control openWallpaper -file` IPC command, matching Wallpaper Engine's
-/// preferred path casing and forward-slash format from `config.json`.
-pub fn set(path: &str, monitor_index: Option<u32>) -> bool {
+/// preferred path casing and forward-slash format from `config.json`. `monitor_index` counts only for a screen it has not seen yet.
+pub fn set(path: &str, monitor_id: &str, monitor_index: Option<u32>) -> bool {
     let Some(inst) = find_install() else { return false };
     if find_running_pid().is_none() {
         let _ = Command::new(&inst.exe).creation_flags(CREATE_NO_WINDOW).spawn();
         std::thread::sleep(Duration::from_millis(1200));
     }
     let canon = core::canonical_project(path, Path::is_file);
-    let proj_path = match std::fs::read_to_string(inst.dir.join("config.json")) {
-        Ok(cfg) => core::preferred_path(&canon, &cfg, &username(), &inst.dir),
-        Err(_) => canon.replace('\\', "/"),
+    let cfg = std::fs::read_to_string(inst.dir.join("config.json")).ok();
+    let proj_path = match &cfg {
+        Some(cfg) => core::preferred_path(&canon, cfg, &username(), &inst.dir),
+        None => canon.replace('\\', "/"),
     };
+    let place = cfg.and_then(|c| core::place(&c, &username(), monitor_id)).or(monitor_index.map(core::Place::Index));
     let mut cmd = Command::new(inst.exe);
     cmd.args(["-control", "openWallpaper", "-file", &proj_path]).creation_flags(CREATE_NO_WINDOW);
-    if let Some(m) = monitor_index {
-        cmd.args(["-monitor", &m.to_string()]);
+    match place {
+        Some(core::Place::Index(n)) => _ = cmd.args(["-monitor", &n.to_string()]),
+        Some(core::Place::Location(l)) => _ = cmd.args(["-location", &l]),
+        None => {}
     }
     cmd.spawn().is_ok()
 }

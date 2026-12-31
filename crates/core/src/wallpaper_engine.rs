@@ -196,6 +196,28 @@ pub fn selected_fingerprint(config_json: &str, user: &str) -> Option<String> {
     serde_json::to_string(&pairs).ok()
 }
 
+/// What Wallpaper Engine calls a screen: the name of the device, or a number of its own that is not the one Windows gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Index(u32),
+    Location(String),
+}
+pub fn place(config_json: &str, user: &str, device: &str) -> Option<Place> {
+    let root: Value = serde_json::from_str(strip_bom(config_json)).ok()?;
+    let target = normalize_monitor(device);
+    if let Some(k) = selected_map(&root, user)?.keys().find(|k| normalize_monitor(k) == target) {
+        return Some(Place::Location(k.clone()));
+    }
+    let user = user.to_lowercase();
+    let map = |v: &Value| v["general"]["user"]["monitormap"].as_object().and_then(|m| m.iter().find(|(k, _)| normalize_monitor(k) == target)?.1["location"].as_u64());
+    let own = root.as_object()?.iter().find(|(k, _)| k.to_lowercase().trim_start_matches('?') == user).map(|(_, v)| v);
+    let n = match own {
+        Some(v) => map(v),
+        None => root.as_object()?.values().find_map(map),
+    };
+    Some(Place::Index(u32::try_from(n?).ok()?))
+}
+
 /// Finds the selected wallpaper file (usually `project.json`, `scene.pkg`, or a media path) for `monitor_id`.
 pub fn selected_wallpaper(config_json: &str, user: &str, monitor_id: &str, install_dir: &Path) -> Option<String> {
     let root: Value = serde_json::from_str(strip_bom(config_json)).ok()?;
@@ -203,10 +225,15 @@ pub fn selected_wallpaper(config_json: &str, user: &str, monitor_id: &str, insta
     if map.is_empty() {
         return None;
     }
+    let numbered = match place(config_json, user, monitor_id) {
+        Some(Place::Index(n)) => format!("monitor{n}"),
+        _ => String::new(),
+    };
     let target = normalize_monitor(monitor_id);
     let chosen = (!target.is_empty())
         .then(|| map.iter().find(|(k, _)| normalize_monitor(k) == target).map(|(_, v)| v))
         .flatten()
+        .or_else(|| map.iter().find(|(k, _)| normalize_monitor(k) == numbered).map(|(_, v)| v))
         .or_else(|| map.iter().find(|(k, _)| matches!(normalize_monitor(k).as_str(), "default" | "*" | "monitor0")).map(|(_, v)| v))
         .or_else(|| (map.len() == 1).then(|| map.values().next()).flatten())
         .or_else(|| map.values().next())?;
@@ -336,6 +363,27 @@ mod tests {
         let mon2 = r"\\?\display#del4000#1&2&uid99#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
         assert_eq!(selected_wallpaper(SAMPLE_CONFIG, "Ada", mon1, dir).as_deref(), Some(r"C:\Steam\steamapps\workshop\content\431960\123456\project.json"));
         assert_eq!(selected_wallpaper(SAMPLE_CONFIG, "OtherUser", mon2, dir).as_deref(), Some(r"C:\Steam\steamapps\common\wallpaper_engine\projects\defaultprojects\neon\project.json"));
+    }
+
+    #[test]
+    fn a_screen_goes_by_the_number_wallpaper_engine_gave_it() {
+        let dir = Path::new(r"C:\WE");
+        let cfg = r#"{
+            "Old": {"general": {"user": {"monitormap": {"//?/DISPLAY#TOP#1": {"location": 7}}}, "wallpaperconfig": {"selectedwallpapers": {"Monitor0": {"file": "o.png"}}}}},
+            "Ada": {"general": {
+                "user": {"monitormap": {"//?/DISPLAY#MAIN#1": {"location": 0}, "//?/DISPLAY#LEFT#1": {"location": 2}, "//?/DISPLAY#TOP#1": {"location": 1}}},
+                "wallpaperconfig": {"selectedwallpapers": {"Monitor0": {"file": "a.png"}, "Monitor1": {"file": "b.png"}, "Monitor2": {"file": "c.png"}}}
+            }}
+        }"#;
+        let on = |device: &str| (place(cfg, "ada", device), selected_wallpaper(cfg, "ada", device, dir).unwrap().ends_with("a.png"), selected_wallpaper(cfg, "ada", device, dir).unwrap());
+        for (device, n, file) in [(r"\\?\DISPLAY#MAIN#1", 0, "a.png"), (r"\\?\display#left#1", 2, "c.png"), (r"\\?\DISPLAY#TOP#1", 1, "b.png")] {
+            let (place, _, path) = on(device);
+            assert_eq!(place, Some(Place::Index(n)), "{device}");
+            assert!(path.ends_with(file), "{device}: {path}");
+        }
+        assert_eq!(place(cfg, "ada", r"\\?\DISPLAY#NEW#1"), None);
+        let device = r"\\?\DISPLAY#DEL4000#1&2&UID99#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+        assert_eq!(place(SAMPLE_CONFIG, "Ada", device), Some(Place::Location(device.into())));
     }
 
     #[test]

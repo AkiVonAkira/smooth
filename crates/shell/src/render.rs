@@ -1377,6 +1377,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices_named(12, 12);
+    let desk = [(1, rect(0.0, 0.0, 3440.0, 1440.0)), (2, rect(-1440.0, -527.0, 1440.0, 2560.0)), (3, rect(470.0, -1440.0, 2560.0, 1440.0))];
+    st.wall_screens = desk.iter().enumerate().map(|(i, (monitor, at))| WallScreen { monitor: *monitor, at: *at, path: st.wallpapers.get(i).map(|w| w.0.clone()) }).collect();
     st.towns = vec![];
     st
 }

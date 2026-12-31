@@ -134,7 +134,7 @@ pub enum Msg {
     /// The wallpaper may have changed.
     DesktopChanged,
     /// Wallpaper list: `(entries, installed, running, active, recent)`.
-    Wallpapers(Vec<(String, String)>, bool, bool, Vec<String>, Vec<String>),
+    Wallpapers(Walls),
     ChosenIcon(String, String),
     /// The drives that can be pulled out.
     Drives(Vec<os::drives::Drive>),
@@ -447,7 +447,16 @@ pub fn forget_recent(link: &Link, path: String) {
         link.send(Msg::Recent(os::apps::recent(6)))
     });
 }
+#[derive(Default)]
+pub struct Walls {
+    pub list: Vec<(String, String)>,
+    pub installed: bool,
+    pub running: bool,
+    pub on: Vec<(isize, String)>,
+    pub recent: Vec<String>,
+}
 pub fn wallpapers(link: &Link, include_engine: bool) {
+    let on = || os::util::monitors().iter().filter_map(|m| Some((m.id, os::wallpaper::chosen(m.x + m.w / 2, m.y + m.h / 2)?))).collect();
     let link = link.clone();
     thread("wallpapers", move || {
         if !include_engine {
@@ -455,14 +464,13 @@ pub fn wallpapers(link: &Link, include_engine: bool) {
                 let label = os::util::file_stem(&p);
                 (p, label)
             });
-            link.send(Msg::Wallpapers(list.collect(), false, false, vec![], vec![]));
+            link.send(Msg::Wallpapers(Walls { list: list.collect(), on: on(), ..Default::default() }));
             return;
         }
         let (installed, running) = os::wallpaper_engine::status();
-        let active = os::wallpaper::active_all();
         let recent = os::wallpaper_engine::recent_projects();
         let list = if running { os::wallpaper_engine::choices(120) } else { os::wallpaper::choices_named(120, 60) };
-        link.send(Msg::Wallpapers(list, installed, running, active, recent));
+        link.send(Msg::Wallpapers(Walls { list, installed, running, on: on(), recent }));
     });
 }
 

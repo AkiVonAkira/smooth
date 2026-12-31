@@ -179,6 +179,9 @@ fn main() {
                 }
             }
             "wall" => {
+                for m in util::monitors() {
+                    println!("{} {}x{}: {:?}", m.name, m.w, m.h, wallpaper::chosen(m.x + m.w / 2, m.y + m.h / 2));
+                }
                 let p = wallpaper::current(100, 100);
                 if let wallpaper::Picture::File(f) = &p {
                     println!("{f}");

@@ -420,6 +420,7 @@ pub enum Act {
     TrayMenu(usize),
     Wallpaper(String),
     WallTab(WallTab),
+    WallScreen(isize),
     WallEngine(WallCmd),
     ScreenDay(i64),
     RunDialog,
@@ -835,8 +836,11 @@ pub struct State {
     pub wall_engine_running: bool,
     pub wall_paused: bool,
     pub wall_tab: WallTab,
-    pub wall_active: Vec<String>,
-    pub wall_recent: Vec<String>,
+    pub wall_screens: Vec<WallScreen>,
+    /// The screen that was chosen in the panel. Without one it is that of the panel.
+    pub wall_target: Option<isize>,
+    /// The list keeps its order while the panel is open, or it would change under the pointer.
+    pub wall_sorted: bool,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
     pub steam: smooth_core::steam::Library,
@@ -905,6 +909,12 @@ pub struct State {
     pub clips_at: Option<(f32, f32)>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct WallScreen {
+    pub monitor: isize,
+    pub at: smooth_core::Rect,
+    pub path: Option<String>,
+}
 /// A screen, as the settings list it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Display {
@@ -1057,8 +1067,9 @@ impl State {
             wall_engine_running: false,
             wall_paused: false,
             wall_tab: WallTab::All,
-            wall_active: vec![],
-            wall_recent: vec![],
+            wall_screens: vec![],
+            wall_target: None,
+            wall_sorted: false,
             recent: vec![],
             timer: None,
             steam: Default::default(),
@@ -1139,20 +1150,38 @@ impl State {
     pub fn today(&self) -> Date {
         Date::of(self.now)
     }
-    pub fn is_wall_active(&self, path: &str) -> bool {
-        self.wall_active.iter().any(|x| smooth_core::wallpaper_engine::same_path(x, path))
+    /// Which screen gets the next wallpaper, for a panel on `monitor`.
+    pub fn wall_target(&self, monitor: isize) -> isize {
+        self.wall_target.filter(|t| self.wall_screens.iter().any(|s| s.monitor == *t)).unwrap_or(monitor)
     }
-    pub fn mark_wall_used(&mut self, path: &str) {
-        self.wall_active.retain(|x| !smooth_core::wallpaper_engine::same_path(x, path));
-        self.wall_active.insert(0, path.to_string());
-        self.wall_recent.retain(|x| !smooth_core::wallpaper_engine::same_path(x, path));
-        self.wall_recent.insert(0, path.to_string());
-        self.wall_recent.truncate(30);
+    pub fn wall_on(&self, monitor: isize) -> Option<&str> {
+        self.wall_screens.iter().find(|s| s.monitor == monitor)?.path.as_deref()
     }
-    /// Wallpapers visible for the current tab, with active first and recent items directly behind.
+    pub fn place_wall_screens(&mut self, all: &[os::util::Monitor]) {
+        let old = std::mem::take(&mut self.wall_screens);
+        let path = |id| old.iter().find(|s| s.monitor == id).and_then(|s| s.path.clone());
+        self.wall_screens = all.iter().map(|m| WallScreen { monitor: m.id, at: smooth_core::rect(m.x as f32, m.y as f32, m.w as f32, m.h as f32), path: path(m.id) }).collect();
+    }
+    /// Those in use come first and the recent ones behind them.
+    pub fn take_wallpapers(&mut self, mut w: crate::jobs::Walls) {
+        use smooth_core::wallpaper_engine::same_path;
+        for s in &mut self.wall_screens {
+            s.path = w.on.iter().find(|(id, _)| *id == s.monitor).map(|(_, p)| p.clone());
+        }
+        let place = |list: &[String], p: &str| list.iter().position(|x| same_path(x, p)).unwrap_or(usize::MAX);
+        if std::mem::replace(&mut self.wall_sorted, true) {
+            let before: Vec<String> = self.wallpapers.iter().map(|x| x.0.clone()).collect();
+            w.list.sort_by_cached_key(|(p, _)| place(&before, p));
+        } else {
+            w.list.sort_by_cached_key(|(p, _)| (!w.on.iter().any(|(_, x)| same_path(x, p)), place(&w.recent, p)));
+        }
+        (self.wallpapers, self.wall_engine, self.wall_engine_running) = (w.list, w.installed, w.running);
+        if w.running {
+            self.wall_tab = WallTab::Engine;
+        }
+    }
     pub fn shown_wallpapers(&self) -> Vec<(String, String)> {
-        let mut out: Vec<(String, String)> = self
-            .wallpapers
+        self.wallpapers
             .iter()
             .filter(|(p, _)| {
                 let engine = smooth_core::wallpaper_engine::is_project(p);
@@ -1169,17 +1198,7 @@ impl State {
                 }
             })
             .cloned()
-            .collect();
-        out.sort_by_key(|(p, _)| {
-            if self.is_wall_active(p) {
-                (0usize, 0usize)
-            } else if let Some(i) = self.wall_recent.iter().position(|x| smooth_core::wallpaper_engine::same_path(x, p)) {
-                (1, i)
-            } else {
-                (2, usize::MAX)
-            }
-        });
-        out
+            .collect()
     }
     pub fn h24(&self) -> bool {
         use smooth_core::config::Clock;
