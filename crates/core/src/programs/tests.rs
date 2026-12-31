@@ -197,6 +197,7 @@ fn who_counts_as_not_used() {
     assert!(one(Look { unused: Some(3600), ..look(&a) }) && !one(Look { unused: Some(3599), ..look(&a) }) && !one(Look { unused: None, ..look(&a) }));
     for no in [
         Process { elevated: true, ..a.clone() },
+        Process { gone: true, ..a.clone() },
         Process { window: false, ..a.clone() },
         Process { cpu: 0.011, ..a.clone() },
         // What stays does not count.
@@ -344,6 +345,7 @@ fn a_program_starts_again_with_its_own_words() {
     is(r#"zen.exe -silent --a --start-minimized -os-autostart --hidden /minimized "--background" --autostart -Tray b"#, " --a b");
     is("zen.exe --tray=1 --hidden-tabs hidden tray ---tray", " --tray=1 --hidden-tabs hidden tray ---tray");
     is(r#"zen.exe say \"hello --tray\" "--x --tray""#, r#" say \"hello --tray\" "--x --tray""#);
+    is(r#"zen.exe --say "in the --tray of it""#, r#" --say "in the --tray of it""#);
 }
 #[test]
 fn a_helper_is_started_by_its_own_program() {
