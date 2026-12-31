@@ -222,13 +222,18 @@ pub struct Project {
     pub kind: String,
 }
 
+/// Projects come from strangers. Merely looking for a file on a network path signs Windows in at that computer.
+fn stays_inside(name: &str) -> bool {
+    !name.starts_with(['/', '\\']) && !name.contains(':') && name.split(['/', '\\']).all(|part| part != "..")
+}
+
 pub fn parse_project(json: &str, project_dir: &Path) -> Option<Project> {
     let v: Value = serde_json::from_str(strip_bom(json)).ok()?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::trim).filter(|x| !x.is_empty());
     Some(Project {
         title: s("title").unwrap_or("").to_string(),
-        preview: s("preview").map(|p| resolve(project_dir, p)),
-        file: s("file").map(|p| resolve(project_dir, p)),
+        preview: s("preview").filter(|p| stays_inside(p)).map(|p| resolve(project_dir, p)),
+        file: s("file").filter(|p| stays_inside(p)).map(|p| resolve(project_dir, p)),
         kind: s("type").unwrap_or("").to_string(),
     })
 }
@@ -362,6 +367,21 @@ mod tests {
 
         let img = r#"{"title":"Still","type":"image","file":"art.webp"}"#;
         assert_eq!(preview_path(p, img, |x| x.ends_with("art.webp")).as_deref(), Some(r"C:\ws\123\art.webp"));
+    }
+
+    #[test]
+    fn a_project_cannot_point_outside_of_its_folder() {
+        let p = Path::new(r"C:\ws\123\project.json");
+        for name in [r"\\\\host\\share\\preview.jpg", "//host/share/preview.jpg", r"\\\\?\\UNC\\host\\a.jpg", r"C:\\a.jpg", r"..\\..\\a.jpg", "sub/../../a.jpg"] {
+            let json = format!(r#"{{"title":"x","type":"image","file":"{name}","preview":"{name}"}}"#);
+            assert!(serde_json::from_str::<Value>(&json).is_ok());
+            let asked = std::cell::RefCell::new(vec![]);
+            preview_path(p, &json, |x| {
+                asked.borrow_mut().push(x.to_string_lossy().into_owned());
+                false
+            });
+            assert_eq!(asked.borrow().len(), FALLBACK_PREVIEWS.len(), "{name}: {asked:?}");
+        }
     }
 
     #[test]

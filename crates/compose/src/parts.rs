@@ -327,7 +327,7 @@ impl Lit {
         for s in sung.steps.iter().filter(|s| s.0 > t) {
             a.InsertKeyFrameWithEasingFunction((((s.0 - t) / left) as f32).min(1.0), place(s.1), &linear)?;
         }
-        a.SetDuration(span(Duration::from_secs_f64(left)))?;
+        a.SetDuration(span(Duration::from_secs_f64(left.min(3600.0))))?;
         self.edge.StartAnimation(h!("Offset.X"), &a)
     }
 }

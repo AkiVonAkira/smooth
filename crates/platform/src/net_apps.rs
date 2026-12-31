@@ -1,6 +1,6 @@
 //! Which programs use the network. Read only while the panel of the network is open.
 use smooth_core::stats::{by_traffic, NetApp};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::time::{Duration, Instant};
 use windows::Win32::NetworkManagement::IpHelper::*;
@@ -11,6 +11,15 @@ type Connection = (u32, u32, u32, u32);
 pub struct Watch {
     was: HashMap<Connection, (u64, u64)>,
     at: Option<Instant>,
+    /// Windows counts these because we asked, and goes on until it is told to stop.
+    ours: HashSet<Connection>,
+}
+impl Drop for Watch {
+    fn drop(&mut self) {
+        for c in &self.ours {
+            count(&row(c), false);
+        }
+    }
 }
 
 impl Watch {
@@ -29,6 +38,7 @@ impl Watch {
             a.up += up;
             a.connections += 1;
         };
+        let mut alive = HashSet::new();
         let mut seen = HashMap::with_capacity(self.was.len());
         for r in table::<MIB_TCPROW_OWNER_PID>(2).into_iter().filter(|r| r.dwState == MIB_TCP_STATE_ESTAB.0 as u32) {
             let to = Ipv4Addr::from(r.dwRemoteAddr.to_ne_bytes());
@@ -37,10 +47,9 @@ impl Watch {
             }
             let Some(exe) = name(r.dwOwningPid) else { continue };
             let key = (r.dwLocalAddr, r.dwLocalPort, r.dwRemoteAddr, r.dwRemotePort);
-            let row =
-                MIB_TCPROW_LH { Anonymous: MIB_TCPROW_LH_0 { dwState: r.dwState }, dwLocalAddr: r.dwLocalAddr, dwLocalPort: r.dwLocalPort, dwRemoteAddr: r.dwRemoteAddr, dwRemotePort: r.dwRemotePort };
             let (mut down, mut up) = (0.0, 0.0);
-            if let Some(count) = bytes(&row) {
+            alive.insert(key);
+            if let Some(count) = bytes(&key, &mut self.ours) {
                 if let (Some(s), Some(was)) = (secs, self.was.get(&key)) {
                     (down, up) = (count.0.saturating_sub(was.0) as f64 / s, count.1.saturating_sub(was.1) as f64 / s);
                 }
@@ -57,6 +66,7 @@ impl Watch {
             }
         }
         self.was = seen;
+        self.ours.retain(|c| alive.contains(c));
         let mut out: Vec<_> = all.into_values().collect();
         by_traffic(&mut out);
         out.truncate(most);
@@ -80,8 +90,16 @@ fn table<T: Copy>(family: u32) -> Vec<T> {
     }
 }
 
+fn row(c: &Connection) -> MIB_TCPROW_LH {
+    MIB_TCPROW_LH { Anonymous: MIB_TCPROW_LH_0 { dwState: MIB_TCP_STATE_ESTAB.0 as u32 }, dwLocalAddr: c.0, dwLocalPort: c.1, dwRemoteAddr: c.2, dwRemotePort: c.3 }
+}
+fn count(row: &MIB_TCPROW_LH, on: bool) -> bool {
+    let how = TCP_ESTATS_DATA_RW_v0 { EnableCollection: on };
+    unsafe { SetPerTcpConnectionEStats(row, TcpConnectionEstatsData, std::slice::from_raw_parts(&how as *const _ as *const u8, size_of_val(&how)), 0, 0) == 0 }
+}
 /// Windows counts them for an administrator only, and only from the moment somebody has asked.
-fn bytes(row: &MIB_TCPROW_LH) -> Option<(u64, u64)> {
+fn bytes(of: &Connection, ours: &mut HashSet<Connection>) -> Option<(u64, u64)> {
+    let row = &row(of);
     let (mut how, mut count) = (TCP_ESTATS_DATA_RW_v0::default(), TCP_ESTATS_DATA_ROD_v0::default());
     unsafe {
         let a = std::slice::from_raw_parts_mut(&mut how as *mut _ as *mut u8, size_of_val(&how));
@@ -90,8 +108,9 @@ fn bytes(row: &MIB_TCPROW_LH) -> Option<(u64, u64)> {
             return None;
         }
         if !how.EnableCollection {
-            let on = TCP_ESTATS_DATA_RW_v0 { EnableCollection: true };
-            SetPerTcpConnectionEStats(row, TcpConnectionEstatsData, std::slice::from_raw_parts(&on as *const _ as *const u8, size_of_val(&on)), 0, 0);
+            if self::count(row, true) {
+                ours.insert(*of);
+            }
             return None;
         }
     }

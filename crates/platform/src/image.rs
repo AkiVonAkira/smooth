@@ -129,6 +129,25 @@ pub fn load(path: &str, max: u32) -> Result<Pixels> {
         copy_out(&f, &fr.cast()?, max)
     }
 }
+/// As `load`, but of an animation that fades in from black the first picture with something on it.
+pub fn load_lit(path: &str, max: u32) -> Result<Pixels> {
+    unsafe {
+        let f = wic()?;
+        let d = f.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+        let first = copy_out(&f, &d.GetFrame(0)?.cast()?, max)?;
+        if lit(&first) {
+            return Ok(first);
+        }
+        let later = (1..d.GetFrameCount()?.min(64)).filter_map(|i| copy_out(&f, &d.GetFrame(i).ok()?.cast().ok()?, max).ok());
+        Ok(later.filter(|p| (p.w, p.h) == (first.w, first.h)).find(lit).unwrap_or(first))
+    }
+}
+/// Frames that hold only what changed are see-through elsewhere, so they do not count.
+fn lit(p: &Pixels) -> bool {
+    let n = p.bgra.len() / 4;
+    let (light, solid) = p.bgra.chunks_exact(4).fold((0, 0), |(l, s), c| (l + c[0].max(c[1]).max(c[2]) as usize, s + (c[3] > 250) as usize));
+    light > n * 24 && solid * 10 > n * 9
+}
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
     unsafe {
         let f = wic()?;
@@ -329,6 +348,11 @@ mod tests {
         let mut shaped = square();
         shaped.bgra[3] = 0;
         assert_eq!(alpha(&round_off(shaped), 31, 0), 255);
+    }
+    #[test]
+    fn a_black_or_partial_frame_is_not_lit() {
+        let of = |c: [u8; 4]| Pixels { w: 8, h: 8, bgra: c.repeat(64) };
+        assert_eq!([[0, 0, 0, 255], [90, 90, 90, 255], [90, 90, 90, 0]].map(|c| lit(&of(c))), [false, true, false]);
     }
     #[test]
     fn trimming_keeps_the_drawing() {

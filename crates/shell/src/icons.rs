@@ -44,8 +44,10 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
         return smooth_platform::steam::banner(id, 460);
     }
     if let Some(p) = key.strip_prefix("wall:") {
-        let img = if smooth_core::wallpaper_engine::is_project(p) { smooth_platform::wallpaper_engine::preview_of(p)? } else { p.to_string() };
-        return image::load(&img, 280).ok();
+        if smooth_core::wallpaper_engine::is_project(p) {
+            return image::load_lit(&smooth_platform::wallpaper_engine::preview_of(p)?, 280).ok();
+        }
+        return image::load(p, 280).ok();
     }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();

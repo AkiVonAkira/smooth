@@ -9,12 +9,12 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows::core::HSTRING;
-use windows::Win32::Foundation::WAIT_OBJECT_0;
+use windows::core::{Owned, HSTRING, PCWSTR};
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::*;
-use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject, INFINITE};
 use windows::Win32::UI::Shell::FOLDERID_Downloads;
 
 const LOOK: Duration = Duration::from_secs(1);
@@ -97,13 +97,26 @@ impl Files {
     }
 }
 
-static WATCH: AtomicU32 = AtomicU32::new(0);
+struct Quit(Owned<HANDLE>);
+unsafe impl Send for Quit {}
+unsafe impl Sync for Quit {}
+impl Quit {
+    fn within(&self, time: Duration) -> bool {
+        unsafe { WaitForSingleObject(*self.0, time.as_millis() as u32) == WAIT_OBJECT_0 }
+    }
+}
+static WATCH: Mutex<Option<Arc<Quit>>> = Mutex::new(None);
 pub fn stop() {
-    WATCH.fetch_add(1, Relaxed);
+    if let Some(quit) = WATCH.lock().unwrap().take() {
+        let _ = unsafe { SetEvent(*quit.0) };
+    }
 }
 /// Sleeps until something happens in the folder for downloads, and looks every second while something is being downloaded.
 pub fn watch(post: Post<Vec<Load>>) {
-    let me = WATCH.fetch_add(1, Relaxed) + 1;
+    stop();
+    let Ok(event) = (unsafe { CreateEventW(None, true, false, PCWSTR::null()) }) else { return };
+    let quit = Arc::new(Quit(unsafe { Owned::new(event) }));
+    *WATCH.lock().unwrap() = Some(quit.clone());
     crate::util::thread("loading", move || {
         let Some(dir) = crate::apps::known_dir(&FOLDERID_Downloads).filter(|d| local(d)) else { return };
         let what = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE;
@@ -111,19 +124,21 @@ pub fn watch(post: Post<Vec<Load>>) {
         let (mut files, mut told) = (Files::default(), vec![]);
         loop {
             let (now, soon) = files.look(&dir, Instant::now());
-            if WATCH.load(Relaxed) != me {
+            if quit.within(Duration::ZERO) {
                 break;
             }
             if now != told {
                 told = now;
                 post(told.clone());
             }
-            std::thread::sleep(LOOK);
+            if quit.within(LOOK) {
+                break;
+            }
             if soon {
                 continue;
             }
             unsafe {
-                if WaitForSingleObject(change, INFINITE) != WAIT_OBJECT_0 || FindNextChangeNotification(change).is_err() {
+                if WaitForMultipleObjects(&[*quit.0, change], false, INFINITE).0 != WAIT_OBJECT_0.0 + 1 || FindNextChangeNotification(change).is_err() {
                     break;
                 }
             }

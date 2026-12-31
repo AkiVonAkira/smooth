@@ -122,11 +122,12 @@ pub fn word_match(json: &str, title: &str, artist: &str, duration: f64) -> Optio
     let id = hit["isrc"].as_str().filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric()))?;
     Some(format!("https://lrc.red/s/{id}.song.json"))
 }
+const LONGEST: f64 = 86_400.0;
 /// The song at that address.
 pub fn word_song(json: &str) -> Option<Song> {
     let v: Value = serde_json::from_str(json).ok()?;
     let by_word = v["lyrics"]["sync"] == "word";
-    let time = |x: &Value, k: &str| x[k].as_f64().filter(|t| t.is_finite() && *t >= 0.0);
+    let time = |x: &Value, k: &str| x[k].as_f64().filter(|t| (0.0..=LONGEST).contains(t));
     let line = |l: &Value| {
         let (at, text) = (time(l, "begin")?, l["text"].as_str()?.trim());
         let (mut words, mut end) = (vec![], 0);
@@ -136,7 +137,8 @@ pub fn word_song(json: &str) -> Option<Song> {
                 Some(Word { from: time(s, "begin")?, to: time(s, "end")?, end: end + text[end..].find(part)? + part.len() })
             };
             // Words that are not those of the line would light up the wrong ones.
-            let Some(w) = of() else {
+            let before = words.last().map_or(at, |w: &Word| w.from);
+            let Some(w) = of().filter(|w| before <= w.from && w.from <= w.to) else {
                 words.clear();
                 break;
             };
@@ -234,6 +236,13 @@ mod tests {
         let first = &s.lines[0];
         assert_eq!(first.words.iter().map(|w| &first.text[..w.end]).collect::<Vec<_>>(), ["You're", "You're sub", "You're sub\u{ad}missive"]);
         assert_eq!((word_song("<html>"), word_song(r#"{"duration":1,"lyrics":{"lines":[]}}"#)), (None, None));
+        let odd = |from: &str, to: &str| {
+            let words = format!(r#"[[{{"text":"One","begin":1,"end":2}},{{"text":"two","begin":{from},"end":{to}}}]]"#);
+            word_song(&format!(r#"{{"duration":9,"lyrics":{{"sync":"word","lines":[{{"begin":1,"end":4,"text":"One two","words":{words}}},{{"begin":5,"end":6,"text":"x"}}]}}}}"#)).unwrap().lines[0]
+                .words
+                .len()
+        };
+        assert_eq!([odd("2", "3"), odd("2", "1e30"), odd("3", "2"), odd("0.5", "3")], [2, 0, 0, 0]);
     }
     #[test]
     fn takes_the_recording_of_the_same_length() {
