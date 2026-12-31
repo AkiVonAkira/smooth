@@ -116,16 +116,44 @@ fn ending_an_app_of_several_processes_asks_first() {
     let (mut c, mut m) = (Control::default(), model());
     m.pick = Some(Pick::App("paint".into()));
     assert_eq!(keys(&mut c, &mut m, &[(VK_DELETE, NONE)]), []);
-    assert_eq!(m.ask, Some(Ask::End(Pick::App("paint".into()), "paint".into(), 3)));
+    let paint = |m: &Model| m.apps.iter().find(|a| a.key == "paint").unwrap().procs.clone();
+    assert_eq!(m.ask, Some(Ask::End(Pick::App("paint".into()), "paint".into(), paint(&m))));
     assert_eq!(keys(&mut c, &mut m, &[(VK_ESCAPE, NONE)]), []);
     assert_eq!(m.ask, None);
     keys(&mut c, &mut m, &[(VK_DELETE, NONE)]);
     let p = Page { hits: vec![hit(rect(0.0, 0.0, 9.0, 9.0), Act::EndNow(Pick::App("paint".into()))), hit(rect(9.0, 0.0, 9.0, 9.0), Act::Dismiss)], ..Default::default() };
     c.key(&mut m, &p, VK_TAB.0, NONE);
-    assert_eq!(c.key(&mut m, &p, VK_RETURN.0, NONE), Some(Effect::End(Pick::App("paint".into()))));
+    // One more starts while the question is open.
+    let asked = paint(&m);
+    let late = Proc { id: Instance { pid: 999, started: 999 }, ..asked[0].clone() };
+    m.apps.iter_mut().find(|a| a.key == "paint").unwrap().procs.push(late);
+    assert_eq!(c.key(&mut m, &p, VK_RETURN.0, NONE), Some(Effect::End(asked)), "only what was asked about");
     assert_eq!(m.ask, None);
     m.pick = Some(Pick::App("notes".into()));
-    assert_eq!(keys(&mut c, &mut m, &[(VK_DELETE, NONE)]), [Effect::End(Pick::App("notes".into()))], "one process goes at once");
+    assert_eq!(keys(&mut c, &mut m, &[(VK_DELETE, NONE)]), [Effect::End(m.apps.iter().find(|a| a.key == "notes").unwrap().procs.clone())], "one process goes at once");
+}
+
+#[test]
+fn a_click_ends_the_efficiency_mode_that_the_menu_shows() {
+    let (mut c, mut m) = (Control::default(), model());
+    let paint = Pick::App("paint".into());
+    let on = |c: &mut Control, m: &mut Model| match c.apply(m, &Act::Efficiency(paint.clone()), (0.0, 0.0)) {
+        Some(Effect::Efficiency(all, on)) => (all.len(), on),
+        e => panic!("{e:?}"),
+    };
+    assert_eq!(on(&mut c, &mut m), (3, true));
+    m.apps.iter_mut().find(|a| a.key == "paint").unwrap().procs[1].status = Status::Efficient;
+    assert_eq!(on(&mut c, &mut m), (3, false));
+}
+
+#[test]
+fn a_switch_is_for_the_entry_it_was_drawn_for() {
+    let (mut c, mut m) = (Control::default(), model());
+    let entry = |name: &str| smooth_core::taskmgr::Startup { entry: name.into(), ..Default::default() };
+    m.startup = vec![entry("one"), entry("two")];
+    let act = Act::Startup(m.startup[1].key());
+    m.startup.insert(0, entry("new"));
+    assert_eq!(c.apply(&mut m, &act, (0.0, 0.0)), Some(Effect::Startup(entry("two"))));
 }
 
 #[test]

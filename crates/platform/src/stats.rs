@@ -222,9 +222,9 @@ impl Sampler {
         }
         list
     }
-    /// What some processes take of the graphics card that was read last.
+    /// What some processes take of the graphics card they use most.
     pub(crate) fn gpu(&self, pids: &[u32]) -> f32 {
-        self.cards.program(pids)
+        self.cards.busiest(pids)
     }
     /// The hungriest programs, with the processes that work for them. `windows`: which have a window.
     pub fn top(&mut self, n: usize, by: By, windows: &HashSet<u32>) -> Vec<Process> {

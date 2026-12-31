@@ -166,19 +166,20 @@ pub fn publish(a: &App) {
 }
 /// A place in a window of its own, such as the task manager. `r` is in pixels of the window.
 pub struct Plain {
+    pub id: usize,
     pub name: String,
     pub role: Role,
     pub r: Rect,
     pub text: Option<String>,
     pub hidden: bool,
 }
-/// Copy what such a window shows: one group of places, numbered from 1 in that order. What a screen reader wants of one
+/// Copy what such a window shows: one group of places. Each keeps its number for as long as it is there, and nothing else gets it later. What a screen reader wants of one
 /// comes back as `Ev::Ask` with its number. `focus` is the number of the one with the keyboard, 0 for none.
 pub fn publish_plain(win: isize, origin: (i32, i32), title: &str, places: Vec<Plain>, focus: usize) {
     let group = 1 << 20 | GROUP;
     let size = places.iter().fold(Rect::default(), |a, p| Rect { w: a.w.max(p.r.right()), h: a.h.max(p.r.bottom()), ..a });
     let mut nodes = vec![Node { id: group, parent: 0, name: title.into(), role: None, r: size, value: 0.0, text: None, secret: false, hidden: false }];
-    nodes.extend(places.into_iter().enumerate().map(|(i, p)| Node { id: i + 1, parent: group, name: p.name, role: Some(p.role), r: p.r, value: 0.0, text: p.text, secret: false, hidden: p.hidden }));
+    nodes.extend(places.into_iter().map(|p| Node { id: p.id, parent: group, name: p.name, role: Some(p.role), r: p.r, value: 0.0, text: p.text, secret: false, hidden: p.hidden }));
     let had = snap(win).focus;
     SNAPS.with_borrow_mut(|s| s.insert(win, Rc::new(Snap { origin, nodes, focus })));
     if focus != 0 && focus != had && listening() {

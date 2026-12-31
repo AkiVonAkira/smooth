@@ -72,7 +72,12 @@ const GAP: Duration = Duration::from_secs(5);
 impl Reader {
     /// The machine, and every app with its processes. The graphics card is always asked: it tells what each process takes.
     pub fn read(&mut self, ask: &Ask) -> (Stats, Vec<App>) {
-        let stats = self.sampler.sample(&Ask { gpu: true, ..ask.clone() });
+        let mut stats = self.sampler.sample(&Ask { gpu: true, ..ask.clone() });
+        if let Some((free, cache)) = crate::programs::memory() {
+            (stats.mem_used, stats.cache) = (stats.mem_total.saturating_sub(free), cache);
+        }
+        // The busiest comes first otherwise, and the graphs would change places.
+        stats.gpus.sort_by_key(|g| g.id);
         let procs = self.procs();
         let windows = self.windows();
         if self.root.is_empty() {
@@ -80,6 +85,16 @@ impl Reader {
         }
         let apps = apps(procs, &windows, &self.root, |pids| self.sampler.gpu(pids));
         (stats, apps)
+    }
+    /// Nobody looks: lets go of what is held open. The next reading is a first one again.
+    pub fn rest(&mut self) {
+        self.sampler.rest();
+        (self.clock, self.at) = (None, None);
+        self.was.clear();
+    }
+    /// The next reading has nothing to compare with yet.
+    pub fn fresh(&self) -> bool {
+        self.at.is_none_or(|at| at.0.elapsed() > GAP)
     }
     /// Only the processes, as they are now.
     pub fn procs(&mut self) -> Vec<Proc> {
@@ -89,6 +104,9 @@ impl Reader {
         // A first reading, or one after a pause, has nothing to compare with: everything is 0 then, never a spike.
         let since = self.at.filter(|at| now.saturating_duration_since(at.0) <= GAP).map(|at| (now.saturating_duration_since(at.0).as_secs_f64(), total.saturating_sub(at.1)));
         self.at = Some((now, total));
+        if since.is_none() {
+            self.clock = None;
+        }
         let was = std::mem::take(&mut self.was);
         let mut known = std::mem::take(&mut self.known);
         let mut out = Vec::with_capacity(entries.len());
@@ -182,9 +200,9 @@ pub fn end(p: &Proc) -> Done {
     }
     Ok(())
 }
-/// Ends an app and every process that works for it, but those that may not be ended.
-pub fn end_app(a: &App) -> Done {
-    let all: Vec<&Proc> = a.procs.iter().filter(|p| p.may_end).collect();
+/// Ends the processes of an app, but those that may not be ended.
+pub fn end_all(procs: &[Proc]) -> Done {
+    let all: Vec<&Proc> = procs.iter().filter(|p| p.may_end).collect();
     if all.is_empty() {
         return say("Windows needs this app, or it is not ours to end");
     }
@@ -194,10 +212,15 @@ pub fn end_app(a: &App) -> Done {
     }
     Ok(())
 }
-/// Switches the efficiency mode of these processes on or off.
+/// Switches the efficiency mode of these processes on or off. The desktop, this program and what Windows stops without are
+/// left as they are: slowed down, they would hold up everything else.
 pub fn efficiency(procs: &[Proc], on: bool) -> Done {
+    let procs: Vec<&Proc> = procs.iter().filter(|p| p.may_end).collect();
+    if procs.is_empty() {
+        return say("Windows needs this app, or it is not ours to slow down");
+    }
     let mut failed = 0;
-    for p in procs {
+    for p in &procs {
         let done = if on {
             crate::programs::slow(p.id).is_some()
         } else {

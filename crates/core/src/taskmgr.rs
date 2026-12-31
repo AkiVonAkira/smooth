@@ -105,6 +105,8 @@ pub enum Pick {
     Proc(Instance),
 }
 
+/// Where an entry of the start stands, and its name there: that is what tells it from all others.
+pub type Entry = (Place, String);
 /// Something that starts when the user signs in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Startup {
@@ -117,6 +119,11 @@ pub struct Startup {
     pub on: bool,
     /// Changing it takes an administrator.
     pub locked: bool,
+}
+impl Startup {
+    pub fn key(&self) -> Entry {
+        (self.place, self.entry.clone())
+    }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Place {
@@ -137,7 +144,8 @@ pub struct Window {
     pub hung: bool,
 }
 
-/// Puts each process with the app it works for, as the panels do. Every process is in exactly one app. `system_root`: the
+/// Puts each process with the app it works for, as the panels do. Every process is in exactly one app. T3's server, with the
+/// agents that run below it, is one of its own here: whoever ends the window of T3 Code does not mean those. `system_root`: the
 /// folder of Windows, as `C:\Windows`. `gpu`: what some processes take of the graphics card together.
 pub fn apps(procs: Vec<Proc>, windows: &[Window], system_root: &str, gpu: impl Fn(&[u32]) -> f32) -> Vec<App> {
     use crate::programs::Family;
@@ -149,7 +157,7 @@ pub fn apps(procs: Vec<Proc>, windows: &[Window], system_root: &str, gpu: impl F
     let owners: Vec<(String, Instance, String)> = samples
         .iter()
         .map(|s| {
-            let own = family.owner(s);
+            let own = family.server(s).unwrap_or_else(|| family.owner(s));
             let name = index.get(&own.id).map_or_else(|| own.exe.clone(), |&i| procs[i].name.clone());
             (own.exe.to_lowercase(), own.id, name)
         })
@@ -364,6 +372,20 @@ mod tests {
         assert_eq!(app(&all, "svchost.exe").procs.len(), 2);
         let group = |k| app(&all, k).group;
         assert_eq!([group("system"), group("csrss.exe"), group("svchost.exe"), group("sync.exe"), group("game.exe")], [Group::Windows, Group::Windows, Group::Windows, Group::Background, Group::Apps]);
+    }
+    #[test]
+    fn the_window_of_t3_can_be_ended_without_its_server_and_agents() {
+        let t3 = r"C:\Apps\T3 Code\T3 Code.exe";
+        let procs = vec![
+            proc(10, 1, t3, 0.0, 5),
+            proc(11, 10, t3, 0.0, 4),
+            proc(12, 10, r"C:\Apps\T3 Code\t3.exe", 0.0, 3),
+            proc(13, 12, r"C:\Apps\agent.exe", 0.0, 2),
+            proc(14, 13, r"C:\Windows\System32\cmd.exe", 0.0, 1),
+        ];
+        let all = apps(procs, &[window(10, "T3 Code")], r"C:\Windows", |_| 0.0);
+        let pids = |key: &str| app(&all, key).procs.iter().map(|p| p.id.pid).collect::<Vec<_>>();
+        assert_eq!((all.len(), pids("t3 code.exe"), pids("t3.exe")), (2, vec![10, 11], vec![12, 13, 14]));
     }
     #[test]
     fn an_app_is_as_its_processes_are() {

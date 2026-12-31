@@ -127,6 +127,10 @@ impl Cards {
             })
             .collect()
     }
+    /// How much some processes use of the card they use most.
+    pub fn busiest(&self, pids: &[u32]) -> f32 {
+        self.known.iter().map(|(id, _)| self.load.program(*id, pids)).fold(0.0, f32::max)
+    }
     /// How much of the card that is shown some processes use.
     pub fn program(&self, pids: &[u32]) -> f32 {
         self.shown.map_or(0.0, |c| self.load.program(c, pids))

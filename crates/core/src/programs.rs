@@ -98,6 +98,13 @@ impl<'a> Family<'a> {
             None => crate::stats::owner(s, &self.all, self.windows),
         }
     }
+    /// The server of T3 that this one runs below, or is.
+    pub fn server(&self, s: &'a Sample) -> Option<&'a Sample> {
+        match self.served(s)?.last() {
+            Some(last) => crate::stats::parent(last, &self.all),
+            None => Some(s),
+        }
+    }
     /// The way from this one up to T3's server, without that. `None`: it does not run below one.
     pub fn served(&self, s: &'a Sample) -> Option<Vec<&'a Sample>> {
         let (mut now, mut way) = (s, vec![]);

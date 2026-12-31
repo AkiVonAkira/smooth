@@ -1,6 +1,5 @@
 //! What lies over the page: a menu, the question before many processes are ended, and a note at the bottom.
 use super::*;
-use smooth_core::taskmgr::Status;
 
 const ITEM: f32 = 34.0;
 const GAP: f32 = 9.0;
@@ -29,9 +28,9 @@ pub(super) fn draw(v: &mut V) {
         v.hits.clear();
         self::menu(v, menu);
     }
-    if let Some(Ask::End(pick, name, n)) = &m.ask {
+    if let Some(Ask::End(pick, name, all)) = &m.ask {
         v.hits.clear();
-        ask(v, pick, name, *n);
+        ask(v, pick, name, all.len());
     }
 }
 
@@ -68,11 +67,11 @@ fn items(m: &Model, of: &MenuOf) -> Vec<Option<Item>> {
             item(g::WINDOW, "Task Manager of Windows", Act::Windows),
             Some(Item { glyph: if m.paused { g::PLAY } else { g::PAUSE }, label: if m.paused { tr("Resume") } else { tr("Pause") }.into(), act: Some(Act::Pause), bad: false, on: None }),
         ],
-        MenuOf::Startup(i) => {
-            let Some(s) = m.startup.get(*i) else { return vec![] };
+        MenuOf::Startup(e) => {
+            let Some(s) = m.startup.iter().find(|s| s.key() == *e) else { return vec![] };
             let toggle = if s.on { "Do not start it" } else { "Start it when I sign in" };
             vec![
-                Some(Item { glyph: g::POWER, label: toggle.into(), act: Some(Act::Startup(*i)), bad: false, on: None }),
+                Some(Item { glyph: g::POWER, label: toggle.into(), act: Some(Act::Startup(e.clone())), bad: false, on: None }),
                 None,
                 item(g::FOLDER, "Show the file", Act::ShowFile(s.exe.clone())),
                 item(g::COPY, tr("Copy the path"), Act::CopyPath(s.exe.clone())),
@@ -80,10 +79,11 @@ fn items(m: &Model, of: &MenuOf) -> Vec<Option<Item>> {
         }
         MenuOf::Row(pick) => {
             let found = match pick {
-                Pick::App(key) => m.apps.iter().find(|a| &a.key == key).map(|a| (a.exe.as_str(), a.status, a.procs.len(), a.procs.iter().any(|p| p.may_end))),
-                Pick::Proc(id) => m.apps.iter().flat_map(|a| &a.procs).find(|p| p.id == *id).map(|p| (p.exe.as_str(), p.status, 1, p.may_end)),
+                Pick::App(key) => m.apps.iter().find(|a| &a.key == key).map(|a| (a.exe.as_str(), &a.procs[..])),
+                Pick::Proc(id) => m.apps.iter().flat_map(|a| &a.procs).find(|p| p.id == *id).map(|p| (p.exe.as_str(), std::slice::from_ref(p))),
             };
-            let Some((exe, status, n, may_end)) = found else { return vec![] };
+            let Some((exe, procs)) = found else { return vec![] };
+            let (n, may_end) = (procs.len(), procs.iter().any(|p| p.may_end));
             // Several processes are asked about; the window does that for what is picked.
             let end = match (may_end, n > 1) {
                 (false, _) => None,
@@ -92,7 +92,7 @@ fn items(m: &Model, of: &MenuOf) -> Vec<Option<Item>> {
             };
             vec![
                 Some(Item { glyph: g::CLOSE, label: tr("End task").into(), act: end, bad: true, on: None }),
-                Some(Item { glyph: g::LEAF, label: "Efficiency mode".into(), act: Some(Act::Efficiency(pick.clone())), bad: false, on: Some(status == Status::Efficient) }),
+                Some(Item { glyph: g::LEAF, label: "Efficiency mode".into(), act: may_end.then(|| Act::Efficiency(pick.clone())), bad: false, on: Some(crate::tasks::window::efficient(procs)) }),
                 None,
                 item(g::FOLDER, "Show the file", Act::ShowFile(exe.into())),
                 item(g::COPY, tr("Copy the path"), Act::CopyPath(exe.into())),

@@ -52,15 +52,15 @@ pub(super) fn draw(v: &mut V, area: Rect) {
         if r.bottom() <= body.y || r.y >= body.bottom() {
             continue;
         }
-        entry(v, i, s, r, from, body);
+        entry(v, s, r, from, body);
     }
     v.p.unclip();
 }
 
-fn entry(v: &mut V, i: usize, s: &Startup, r: Rect, from: bool, body: Rect) {
+fn entry(v: &mut V, s: &Startup, r: Rect, from: bool, body: Rect) {
     let c = v.c;
     let line = r.inset(0.0, 2.0);
-    let act = Act::Startup(i);
+    let act = Act::Startup(s.key());
     v.glow(line, 10.0, &act);
     let mut q = line.inset(12.0, 0.0);
     let icon = q.cut_left(28.0).center(28.0, 28.0);
@@ -108,7 +108,7 @@ fn entry(v: &mut V, i: usize, s: &Startup, r: Rect, from: bool, body: Rect) {
             label = format!("{label}, {why}");
         }
         let h = v.hit(seen, act, label, Role::Toggle(s.on));
-        h.alt = Some(MenuOf::Startup(i));
+        h.alt = Some(MenuOf::Startup(s.key()));
         h.on = s.on;
     }
 }

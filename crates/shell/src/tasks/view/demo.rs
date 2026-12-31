@@ -25,7 +25,7 @@ pub fn demo(name: &str) -> Model {
     match name {
         "tasks-performance" => m.tab = Tab::Performance,
         "tasks-gpu" => (m.tab, m.meter, m.paused) = (Tab::Performance, Meter::Gpu(0), true),
-        "tasks-startup" => (m.tab, m.hover) = (Tab::Startup, Some(Act::Startup(1))),
+        "tasks-startup" => (m.tab, m.hover) = (Tab::Startup, Some(Act::Startup(m.startup[1].key()))),
         "tasks-search" => {
             m.order.search = "lumen".into();
             m.caret = Some((5, 2));
@@ -34,7 +34,8 @@ pub fn demo(name: &str) -> Model {
         "tasks-nothing" => (m.order.search, m.caret) = ("qzx".into(), Some((3, 3))),
         "tasks-ask" => {
             m.pick = Some(Pick::App(key("lumen")));
-            m.ask = Some(Ask::End(Pick::App(key("lumen")), "Lumen Browser".into(), 13));
+            let all = m.apps.iter().find(|a| a.key == key("lumen")).map(|a| a.procs.clone()).unwrap_or_default();
+            m.ask = Some(Ask::End(Pick::App(key("lumen")), "Lumen Browser".into(), all));
         }
         "tasks-menu" => {
             m.pick = Some(Pick::App(key("kiln")));

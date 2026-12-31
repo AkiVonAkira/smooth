@@ -131,7 +131,7 @@ fn search_row(v: &mut V, r: Rect) {
     let s = &m.stats;
     let known = s.mem_total > 0;
     let mut rings = vec![("CPU", s.cpu, Meter::Cpu), (tr("Memory"), part(s.mem_used, s.mem_total), Meter::Memory)];
-    if let Some(gpu) = s.gpus.first() {
+    if let Some(gpu) = s.gpus.iter().max_by(|a, b| a.load.total_cmp(&b.load)) {
         rings.push(("GPU", gpu.load, Meter::Gpu(0)));
     }
     let value_w = v.wide(&percent(1.0), 12.5, 600);

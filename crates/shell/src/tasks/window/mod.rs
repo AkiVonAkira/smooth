@@ -2,20 +2,21 @@
 //! Readings come from a thread of their own once a second while the window can be seen; while it cannot, nothing is read
 //! or painted.
 mod control;
+pub use self::control::efficient;
 
 use self::control::{Control, Edge, Effect, Mods, Place, Screen};
-use super::{view, Act, Model, Page, Tab};
+use super::{view, Act, Meter, Model, Page, Tab};
 use smooth_compose::{Bitmap, Gfx, Layer};
 use smooth_core::config::{Config, Glass};
 use smooth_core::i18n::tr;
-use smooth_core::taskmgr::{self as core, App, Pick, Status};
+use smooth_core::taskmgr::{self as core, App, Pick};
 use smooth_core::Rect;
 use smooth_platform::image::Pixels;
 use smooth_platform::stats::{Ask, Stats};
 use smooth_platform::taskmgr::{self as data, Done, Reader};
 use smooth_platform::{clipboard, util};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
@@ -89,6 +90,8 @@ enum Want {
     Read,
     /// Nothing is read while it cannot be seen.
     Pause(bool),
+    /// The graphics card whose page is open, by name.
+    Card(Option<String>),
     Startup,
 }
 
@@ -98,6 +101,9 @@ fn home() -> u64 {
 }
 fn front_message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("SmoothTasksFront")) }
+}
+fn close_message() -> u32 {
+    unsafe { RegisterWindowMessageW(w!("SmoothTasksClose")) }
 }
 fn dpi(h: HWND) -> u32 {
     unsafe { GetDpiForWindow(h).max(96) }
@@ -116,8 +122,9 @@ pub fn close() {
         let Ok(h) = FindWindowW(&class(), None) else { return };
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
-        if PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() {
-            crate::guard::ended(pid, Duration::from_secs(3));
+        let _ = PostMessageW(Some(h), close_message(), WPARAM(0), LPARAM(0));
+        if !crate::guard::ended(pid, Duration::from_secs(3)) {
+            smooth_platform::wins::end(pid);
         }
     }
 }
@@ -126,8 +133,14 @@ pub fn close() {
 pub fn run() -> Result<()> {
     let class = class();
     unsafe {
-        let _one = CreateMutexW(None, false, &HSTRING::from(format!("Local\\{class}")))?;
-        if GetLastError() == ERROR_ALREADY_EXISTS {
+        let one = CreateMutexW(None, false, &HSTRING::from(format!("Local\\{class}")));
+        let there = match &one {
+            Ok(_) => GetLastError() == ERROR_ALREADY_EXISTS,
+            // It runs as administrator and this one does not.
+            Err(e) if e.code() == ERROR_ACCESS_DENIED.to_hresult() => true,
+            Err(e) => return Err(e.clone()),
+        };
+        if there {
             // The first may still be making its window.
             for _ in 0..100 {
                 if let Ok(h) = FindWindowW(&class, None) {
@@ -190,6 +203,10 @@ struct Window {
     m: Model,
     c: Control,
     page: Rc<Page>,
+    /// The numbers that screen readers know the hits by, in their order, and the last one given.
+    ids: Vec<usize>,
+    named: HashMap<(String, String, usize), usize>,
+    last_id: usize,
     want: Sender<Want>,
     icons: Sender<String>,
     back: Sender<Back>,
@@ -204,6 +221,8 @@ struct Window {
     config_at: Option<SystemTime>,
     noted: Option<Instant>,
     quit: bool,
+    /// Whose sensors are read.
+    card: Option<String>,
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -378,6 +397,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Wake);
                 LRESULT(0)
             }
+            _ if m == close_message() && m != 0 => {
+                push(Ev::Close);
+                LRESULT(0)
+            }
             _ if m == front_message() && m != 0 => {
                 push(Ev::Front);
                 LRESULT(0)
@@ -414,7 +437,9 @@ impl Window {
             let p = control::restore(saved, &screens());
             let h = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, PCWSTR(class.as_ptr()), &HSTRING::from(tr("Task Manager")), WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, None, None, Some(hi.into()), None)?;
             // A second start that runs without our rights may still call.
-            let _ = ChangeWindowMessageFilterEx(h, front_message(), MSGFLT_ALLOW, None);
+            for m in [front_message(), close_message()] {
+                let _ = ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, None);
+            }
             let gfx = Gfx::new()?;
             let target = gfx.compositor.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(h, false)?;
             let root = gfx.compositor.CreateContainerVisual()?;
@@ -457,6 +482,9 @@ impl Window {
                 m: Model { active: true, ..Default::default() },
                 c: Control::default(),
                 page: Rc::default(),
+                ids: vec![],
+                named: HashMap::new(),
+                last_id: 0,
                 want,
                 icons,
                 back,
@@ -470,6 +498,7 @@ impl Window {
                 config_at: None,
                 noted: None,
                 quit: false,
+                card: None,
             };
             crate::icons::SIZE.store((32.0 * dpi(h) as f32 / 96.0).round() as i32, std::sync::atomic::Ordering::Relaxed);
             w.look();
@@ -677,6 +706,14 @@ impl Window {
             let held = self.m.order.by == before.by && self.m.order.up == before.up && self.m.order.search == before.search;
             self.relist(held);
         }
+        let card = match self.m.meter {
+            Meter::Gpu(i) if self.m.tab == Tab::Performance => self.m.stats.gpus.get(i).map(|g| g.name.clone()),
+            _ => None,
+        };
+        if card != self.card {
+            self.card = card.clone();
+            let _ = self.want.send(Want::Card(card));
+        }
         if self.m.tab != tab && self.m.tab == Tab::Startup {
             let _ = self.want.send(Want::Startup);
         }
@@ -724,13 +761,6 @@ impl Window {
         });
     }
     fn effect(&mut self, e: Effect) {
-        let m = &self.m;
-        let procs = |p: &Pick| -> Vec<smooth_core::taskmgr::Proc> {
-            match p {
-                Pick::App(k) => m.apps.iter().find(|a| a.key == *k).map(|a| a.procs.clone()).unwrap_or_default(),
-                Pick::Proc(id) => m.apps.iter().flat_map(|a| &a.procs).find(|x| x.id == *id).cloned().into_iter().collect(),
-            }
-        };
         unsafe {
             match e {
                 Effect::Minimize => {
@@ -743,21 +773,11 @@ impl Window {
                     let _ = PostMessageW(Some(self.h), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
                 Effect::Run => self.work(data::run_box),
-                Effect::End(Pick::App(k)) => {
-                    if let Some(a) = m.apps.iter().find(|a| a.key == k).cloned() {
-                        self.work(move || data::end_app(&a));
-                    }
-                }
-                Effect::End(p) => {
-                    if let Some(x) = procs(&p).pop() {
-                        self.work(move || data::end(&x));
-                    }
-                }
-                Effect::Efficiency(p) => {
-                    let all = procs(&p);
-                    let on = !all.iter().all(|x| x.status == Status::Efficient);
-                    self.work(move || data::efficiency(&all, on));
-                }
+                Effect::End(all) => self.work(move || match &all[..] {
+                    [one] => data::end(one),
+                    all => data::end_all(all),
+                }),
+                Effect::Efficiency(all, on) => self.work(move || data::efficiency(&all, on)),
                 Effect::ShowFile(f) => self.work(move || data::show_file(&f)),
                 Effect::Copy(t) => {
                     if !clipboard::write(util::id(self.h), &clipboard::Clip::Text(t)) {
@@ -772,11 +792,7 @@ impl Window {
                 }
                 // Not through `acts::launch`: here the one of Windows is wanted, whatever stands in for it.
                 Effect::Windows => self.work(|| if util::open(&util::task_manager()) { Ok(()) } else { Err("The Task Manager of Windows did not start".into()) }),
-                Effect::Startup(i) => {
-                    if let Some(s) = m.startup.get(i).cloned() {
-                        self.work(move || data::switch(&s, !s.on));
-                    }
-                }
+                Effect::Startup(s) => self.work(move || data::switch(&s, !s.on)),
             }
         }
     }
@@ -839,7 +855,7 @@ impl Window {
     }
 
     fn uia(&mut self, id: usize, a: crate::uia::Ask) {
-        let Some(h) = id.checked_sub(1).and_then(|i| self.page.hits.get(i)).cloned() else { return };
+        let Some(h) = self.ids.iter().position(|i| *i == id).and_then(|i| self.page.hits.get(i)).cloned() else { return };
         match a {
             crate::uia::Ask::Press => self.act(h.act, (h.r.x, h.r.bottom())),
             crate::uia::Ask::Focus => {
@@ -934,18 +950,38 @@ impl Window {
         self.publish(s);
         Ok(())
     }
-    fn publish(&self, s: f32) {
+    /// A hit keeps its number while it is there; one that is gone never gives it to another.
+    fn number(&mut self) {
+        let was = std::mem::take(&mut self.named);
+        self.ids.clear();
+        for h in &self.page.hits {
+            let mut key = (format!("{:?}", h.act), h.label.clone(), 0);
+            while self.named.contains_key(&key) {
+                key.2 += 1;
+            }
+            let id = was.get(&key).copied().unwrap_or_else(|| {
+                self.last_id += 1;
+                self.last_id
+            });
+            self.ids.push(id);
+            self.named.insert(key, id);
+        }
+    }
+    fn publish(&mut self, s: f32) {
+        self.number();
         let mut origin = POINT::default();
         unsafe {
             let _ = ClientToScreen(self.h, &mut origin);
         }
-        let focus = self.m.focus.as_ref().and_then(|f| self.page.hits.iter().position(|h| h.act == *f)).map_or(0, |i| i + 1);
+        let focus = self.m.focus.as_ref().and_then(|f| self.page.hits.iter().position(|h| h.act == *f)).map_or(0, |i| self.ids[i]);
         let body = self.page.body.map(|b| b.0);
         let places = self
             .page
             .hits
             .iter()
-            .map(|h| crate::uia::Plain {
+            .zip(&self.ids)
+            .map(|(h, id)| crate::uia::Plain {
+                id: *id,
                 name: h.label.clone(),
                 role: h.role,
                 r: h.r.scale(s),
@@ -974,7 +1010,8 @@ fn read(win: isize, wants: Receiver<Want>, back: Sender<Back>) {
     };
     let (name, logical) = data::processor();
     send(Back::Processor(name, logical));
-    let ask = Ask { disks: true, disk_activity: true, gpu: true, ..Default::default() };
+    let mut ask = Ask { disks: true, disk_activity: true, gpu: true, ..Default::default() };
+    let mut told = false;
     let mut reader = Reader::default();
     let mut paused = true;
     let mut next = Instant::now();
@@ -995,6 +1032,13 @@ fn read(win: isize, wants: Receiver<Want>, back: Sender<Back>) {
                     next = Instant::now();
                 }
                 paused = p;
+                if p {
+                    reader.rest();
+                }
+            }
+            Some(Want::Card(name)) => {
+                (ask.celsius, ask.sensors, ask.card) = (name.is_some(), name.is_some(), name.unwrap_or_default());
+                next = Instant::now();
             }
             Some(Want::Startup) => {
                 if !send(Back::Startup(data::startup())) {
@@ -1004,12 +1048,20 @@ fn read(win: isize, wants: Receiver<Want>, back: Sender<Back>) {
             Some(Want::Read) => {
                 next = Instant::now() + Duration::from_secs(1);
                 if hidden(win) {
+                    reader.rest();
                     continue;
                 }
+                // A first reading knows no rates yet, so the second follows at once. After a pause the old numbers stay until then.
+                let fresh = reader.fresh();
+                if fresh {
+                    next = Instant::now() + Duration::from_millis(300);
+                }
                 let (stats, apps) = reader.read(&ask);
-                if !send(Back::Reading(stats, apps, reader.clock())) {
+                let clock = reader.clock();
+                if (!fresh || !told) && !send(Back::Reading(stats, apps, clock)) {
                     return;
                 }
+                told = true;
             }
         }
     }

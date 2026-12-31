@@ -3,7 +3,7 @@
 #![allow(dead_code, reason = "the lanes of the task manager are not joined yet")]
 use smooth_compose::Bitmap;
 use smooth_core::color::Palette;
-use smooth_core::taskmgr::{App, Column, Group, Line, Order, Pick, Startup};
+use smooth_core::taskmgr::{App, Column, Entry, Group, Line, Order, Pick, Proc, Startup};
 use smooth_core::Rect;
 use smooth_platform::stats::Stats;
 use std::collections::{HashMap, VecDeque};
@@ -94,13 +94,14 @@ pub struct Menu {
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuOf {
     Row(Pick),
-    Startup(usize),
+    Startup(Entry),
     More,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
-    /// End it with all that belongs to it: what it is called, and how many processes that is.
-    End(Pick, String, usize),
+    /// End it with all that belongs to it: what it is called, and the processes there were when it was asked. What starts
+    /// after that was not meant.
+    End(Pick, String, Vec<Proc>),
 }
 /// What a click or a key does.
 #[derive(Clone, Debug, PartialEq)]
@@ -131,7 +132,7 @@ pub enum Act {
     /// The Task Manager of Windows.
     Windows,
     /// Switches an entry on or off.
-    Startup(usize),
+    Startup(Entry),
     /// Closes the menu or the question.
     Dismiss,
 }

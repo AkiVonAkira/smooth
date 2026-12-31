@@ -2,7 +2,7 @@
 //! tested; what only the window can do comes back as an `Effect`.
 use crate::tasks::*;
 use smooth_core::edit::{Move, TextBox};
-use smooth_core::taskmgr::{Column, Line, Pick};
+use smooth_core::taskmgr::{Column, Line, Pick, Status};
 use smooth_core::Rect;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -19,13 +19,14 @@ pub enum Effect {
     Maximize,
     Close,
     Run,
-    End(Pick),
-    Efficiency(Pick),
+    End(Vec<Proc>),
+    /// Whether it is to be on.
+    Efficiency(Vec<Proc>, bool),
     ShowFile(String),
     Copy(String),
     Refresh,
     Windows,
-    Startup(usize),
+    Startup(Startup),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -46,6 +47,18 @@ pub fn thumb(body: Rect, all: f32, scroll: f32) -> Option<Rect> {
     let h = (body.h * body.h / all).clamp(24.0_f32.min(body.h), body.h);
     let y = body.y + (body.h - h) * (scroll / (all - body.h)).clamp(0.0, 1.0);
     Some(Rect { x: body.right() - 10.0, y, w: 8.0, h })
+}
+
+/// The processes of what is picked, as they are now.
+fn procs(m: &Model, p: &Pick) -> Vec<Proc> {
+    match p {
+        Pick::App(k) => m.apps.iter().find(|a| a.key == *k).map(|a| a.procs.clone()).unwrap_or_default(),
+        Pick::Proc(id) => m.apps.iter().flat_map(|a| &a.procs).find(|x| x.id == *id).cloned().into_iter().collect(),
+    }
+}
+/// Whether the menu says that it is in the efficiency mode; then a click ends that.
+pub fn efficient(procs: &[Proc]) -> bool {
+    procs.iter().any(|p| p.status == Status::Efficient)
 }
 
 impl Control {
@@ -141,22 +154,28 @@ impl Control {
             Act::End => {
                 let p = pick?;
                 m.menu = None;
+                let all = procs(m, &p);
                 if let Pick::App(key) = &p {
-                    if let Some(a) = m.apps.iter().find(|a| a.key == *key).filter(|a| a.procs.len() > 1) {
-                        m.ask = Some(Ask::End(p.clone(), a.name.clone(), a.procs.len()));
+                    if let Some(a) = m.apps.iter().find(|a| a.key == *key).filter(|_| all.len() > 1) {
+                        m.ask = Some(Ask::End(p.clone(), a.name.clone(), all));
                         return None;
                     }
                 }
-                return Some(Effect::End(p));
+                return (!all.is_empty()).then_some(Effect::End(all));
             }
             Act::EndNow(p) => {
-                m.ask = None;
+                let all = match m.ask.take() {
+                    Some(Ask::End(_, _, asked)) => asked,
+                    None => procs(m, p),
+                };
                 m.menu = None;
-                return Some(Effect::End(p.clone()));
+                return (!all.is_empty()).then_some(Effect::End(all));
             }
             Act::Efficiency(p) => {
                 m.menu = None;
-                return Some(Effect::Efficiency(p.clone()));
+                let all = procs(m, p);
+                let on = !efficient(&all);
+                return (!all.is_empty()).then_some(Effect::Efficiency(all, on));
             }
             Act::ShowFile(f) => {
                 m.menu = None;
@@ -175,7 +194,10 @@ impl Control {
                 m.menu = None;
                 return Some(Effect::Windows);
             }
-            Act::Startup(i) => return Some(Effect::Startup(*i)),
+            Act::Startup(e) => {
+                m.menu = None;
+                return m.startup.iter().find(|s| s.key() == *e).cloned().map(Effect::Startup);
+            }
             Act::Dismiss => {
                 m.menu = None;
                 m.ask = None;
