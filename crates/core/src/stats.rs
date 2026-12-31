@@ -81,7 +81,7 @@ pub struct Sample {
 }
 
 /// One process in the list Windows makes of all of them.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Entry {
     pub id: Instance,
     pub parent: u32,
@@ -90,6 +90,14 @@ pub struct Entry {
     pub memory: u64,
     /// Processor time so far, in units of 100 ns.
     pub used: u64,
+    pub threads: u32,
+    pub handles: u32,
+    /// Bytes read, written and moved otherwise so far.
+    pub io: u64,
+    /// The base priority: 4 for the lowest class, as the efficiency mode sets it.
+    pub priority: u32,
+    /// All its threads wait because they were suspended.
+    pub suspended: bool,
 }
 /// The answer of `NtQuerySystemInformation` for the processes (64 bits). `base`: where it was in memory, for the names
 /// are given as addresses in it.
@@ -102,7 +110,14 @@ pub fn entries(b: &[u8], base: usize) -> Vec<Entry> {
         let text = at.and_then(|at| b.get(at..at + (number(e, 56)? & 0xFFFF) as usize)).unwrap_or(&[]);
         let name = String::from_utf16_lossy(&text.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>());
         let id = Instance { pid: number(e, 80)? as u32, started: number(e, 32)? };
-        Some((number(e, 0)? as u32 as usize, Entry { id, parent: number(e, 88)? as u32, name, memory: number(e, 8)?, used: number(e, 40)? + number(e, 48)? }))
+        let threads = (number(e, 0)? >> 32) as u32;
+        // Its threads follow it, 80 bytes each: waiting (5) for the reason that they are suspended (5).
+        let held = |i: usize| number(e, 256 + i * 80 + 64).is_some_and(|v| v >> 32 == 5 && number(e, 256 + i * 80 + 72).is_some_and(|r| r as u32 == 5));
+        let suspended = threads > 0 && (0..threads as usize).all(held);
+        let io = number(e, 232)? + number(e, 240)? + number(e, 248)?;
+        let (priority, handles) = (number(e, 72)? as u32, number(e, 96)? as u32);
+        let entry = Entry { id, parent: number(e, 88)? as u32, name, memory: number(e, 8)?, used: number(e, 40)? + number(e, 48)?, threads, handles, io, priority, suspended };
+        Some((number(e, 0)? as u32 as usize, entry))
     };
     let (mut out, mut at) = (vec![], 0);
     while let Some((next, e)) = b.get(at..).and_then(one) {
@@ -283,18 +298,39 @@ mod tests {
     #[test]
     fn the_list_of_windows_is_read() {
         const BASE: usize = 0x10_0000;
-        let mut b = vec![0u8; 320];
-        for (at, next, pid, text) in [(0usize, 160u32, 4u64, ""), (160, 0, 77, "ąb.exe")] {
+        let mut b = vec![0u8; 400 + 256 + 2 * 80];
+        let put = |b: &mut [u8], at: usize, v: u64| b[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        for (at, next, pid, text) in [(0usize, 400u64, 4u64, ""), (400, 0, 77, "ąb.exe")] {
             let text: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
-            b[at..at + 4].copy_from_slice(&next.to_le_bytes());
-            for (k, v) in [(8, pid * 1000), (32, 5), (40, 20), (48, 30), (56, 0xFF_0000 | text.len() as u64), (64, if pid == 4 { 0 } else { BASE + at + 100 } as u64), (80, pid), (88, 3)] {
-                b[at + k..at + k + 8].copy_from_slice(&v.to_le_bytes());
+            let threads = if pid == 4 { 0 } else { 2 };
+            for (k, v) in [(0, next | threads << 32), (8, pid * 1000), (32, 5), (40, 20), (48, 30), (56, 0xFF_0000 | text.len() as u64), (64, if pid == 4 { 0 } else { BASE + at + 100 } as u64)] {
+                put(&mut b, at + k, v);
+            }
+            for (k, v) in [(72, 4), (80, pid), (88, 3), (96, pid + 1), (232, 1), (240, 2), (248, pid)] {
+                put(&mut b, at + k, v);
+            }
+            for t in 0..threads as usize {
+                put(&mut b, at + 256 + t * 80 + 64, 5 << 32);
+                put(&mut b, at + 256 + t * 80 + 72, 5);
             }
             b[at + 100..at + 100 + text.len()].copy_from_slice(&text);
         }
-        let entry = |pid, name: &str| Entry { id: Instance { pid, started: 5 }, parent: 3, name: name.into(), memory: pid as u64 * 1000, used: 50 };
+        let entry = |pid, name: &str| Entry {
+            id: Instance { pid, started: 5 },
+            parent: 3,
+            name: name.into(),
+            memory: pid as u64 * 1000,
+            used: 50,
+            threads: if pid == 4 { 0 } else { 2 },
+            handles: pid + 1,
+            io: 3 + pid as u64,
+            priority: 4,
+            suspended: pid == 77,
+        };
         assert_eq!(entries(&b, BASE), [entry(4, ""), entry(77, "ąb.exe")]);
-        assert_eq!(entries(&b[..200], BASE), [entry(4, "")]);
+        assert_eq!(entries(&b[..300], BASE), [entry(4, "")]);
+        b[400 + 256 + 80 + 72] = 0;
+        assert!(!entries(&b, BASE)[1].suspended, "one thread that runs is enough");
         assert_eq!(entries(&b, 7)[1].name, "", "an address from elsewhere is not followed");
         assert_eq!(entries(&[], 0), []);
     }
