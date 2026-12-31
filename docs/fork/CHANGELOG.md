@@ -3,6 +3,28 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## 0.7.108
+
+### Added
+
+- An island for Steam: the games as covers, the last played ones, downloads and the own status.
+- Notifications can come as a pill at the top edge, with a ring that runs empty.
+- Downloads of browsers and Steam in the pill, with a switch under Alerts.
+- The words of a song light up one by one. The cover in the pill has three styles, and there can be
+  buttons beside the song. Quick settings can have a player.
+- "Repair Windows" in the menu of the bar: Explorer, graphics driver, temporary files, icons, network.
+- Clocks, power, fan and hot spot in the panel of the graphics card.
+- The programs that use the network, in its panel.
+- Wallpapers of Wallpaper Engine in the wallpaper panel.
+- Digits that roll when a number changes, a darker strip behind the bar while a window is
+  maximised, and the notification sound of Windows. All three are off at first.
+
+### Fixed
+
+- The Win key opens Start over windows of an administrator.
+- Letters choose an entry under Win+X, clicks on some tray icons arrive, and a full-screen window
+  nobody can see no longer hides the bar.
+
 ## 0.7.107
 
 ### Added

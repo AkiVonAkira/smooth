@@ -97,12 +97,6 @@ To put a moving value somewhere *at once*, start an animation of a millisecond (
 and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.
 For the same reason a spring from a value to the same value is not started at all.
 
-With `look.roll_digits` on, DirectWrite supplies the positions in a shaped line. `shell/rolling.rs` matches each digit
-by field and place relative to the local decimal separator. Only changed digits roll. When the number of digits changes,
-`rolling/flow.rs` slides the surviving places, separators and units together and opens or closes a clip for each extra
-place. The compositor runs both movements on the same timeline. A trimmed line, reduced motion or power saving leaves
-the entire readout on the page. No timer drives the effect.
-
 If Windows is set to show no animations, or `look.animations` says so, values jump and only short fades remain.
 
 ## Painting
@@ -344,7 +338,6 @@ reaches it), whether the pointer called it back, whether something of it is open
 - In Xbox mode every screen counts as covered by a game, and the bar reserves no space. Windows says when that mode begins and ends.
 - Pointing at “Show desktop” shows the desktop by the same effect of Windows as the preview of a window, if peeking is on.
 - “Show desktop” puts the desktop in front of a program in full screen without minimising it. What is behind the desktop covers nothing.
-- Nor does a window that has the size of the screen but cannot be seen: wholly see-through, or cut to a smaller shape.
 - The window of a screenshot tool lies over everything, the bar too, and the taskbar would not show it. The bar stays where it is below it, instead of
   leaving and coming back for every screenshot.
 - The space between an island and the edge belongs to the island. The pointer that called the bar is right there, so it already points at something,

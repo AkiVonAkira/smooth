@@ -101,7 +101,7 @@ language is [a small change](CONTRIBUTING.md#languages).
 | <kbd>Win</kbd> or <kbd>Ctrl</kbd>+<kbd>Esc</kbd> | Start and search; <kbd>→</kbd> at the end of what you typed reaches the buttons of the chosen result |
 | <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | that app on the bar; with <kbd>Shift</kbd> a new window |
 | <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
-| <kbd>Win</kbd>+<kbd>X</kbd>, or a right click on Start | the tools of Windows, a terminal, and shutting down. The letter beside an entry chooses it: <kbd>U</kbd> <kbd>U</kbd> shuts down, <kbd>U</kbd> <kbd>R</kbd> restarts |
+| <kbd>Win</kbd>+<kbd>X</kbd>, or a right click on Start | the tools of Windows, a terminal, and shutting down |
 | <kbd>Win</kbd>+<kbd>N</kbd> | notifications in the home panel |
 | <kbd>Win</kbd>+<kbd>Ctrl</kbd>+<kbd>V</kbd> | volume of each app, and where the sound goes |
 | <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings, or behind the arrow of the tray icons. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
@@ -154,14 +154,6 @@ leave its notifications in the notification center on: Smooth reads them there.
 
 A right click on a message, in the pill or in the home panel, keeps its app quiet from then on. If it only said that a window or an icon flashes, that
 alone can be ignored. *Settings → Notifications* lists both.
-
-Turn on *Settings → Bar → Islands → Steam* for your installed games as covers. Click a cover to play, and drag it to put the games in your own order;
-until then the favourites come first. A game being downloaded shows how far it is, on its cover and on the bar.
-What you played in the last two months has a row of its own below them. Right-click a game for its store page, files and properties, to hide it or to uninstall it.
-Below the islands you can switch that row off, bring hidden games back, choose to see only your favourites, and whether your own Steam status is shown.
-The buttons at the top of the panel open Steam's downloads, Big Picture and the library.
-Programs you have added to Steam yourself are there too. Click your status to change it. The game that is running is marked, and a click goes back to it; pointing at a game tells how long you have played it.
-Smooth reads all of this from Steam's own files on this computer. It does not sign in, and Steam decides how often it writes them.
 
 ## Your taskbar always comes back
 
