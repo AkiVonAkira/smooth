@@ -2,7 +2,7 @@
 use std::collections::{HashMap, HashSet};
 
 /// A process. Its number alone may soon belong to another one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Instance {
     pub pid: u32,
     /// When it was started; 0 if nobody knows.
