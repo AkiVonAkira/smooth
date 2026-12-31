@@ -3,6 +3,24 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## Next
+
+### Added
+
+- The panel of the memory says where it goes: programs, Windows, file cache and free, in one bar.
+- The panel of the processor says the same, below its curve.
+- A click on a program shows what it is made of: tabs, windows, graphics, helpers. For T3 Code
+  the app, the server and each agent.
+- "Not used for a while" lists programs that were not in front for an hour, with a way to close
+  them all. "Busy in the background" lists those that keep the processor busy meanwhile.
+- "Give back" empties the file cache when it is large. Windows asks for an administrator.
+- Close a program right from its row. Its menu can close, restart and slow it down.
+
+### Changed
+
+- Programs go by the names people know, and what runs in a hidden console by its own.
+- A program is ended by holding "Hold to end task", not after a question.
+
 ## 0.7.106
 
 ### Changed
