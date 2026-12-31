@@ -207,9 +207,7 @@ pub fn lines_held(apps: &[App], order: &Order, was: &[Pick]) -> Vec<Line> {
     let place: HashMap<&Pick, usize> = was.iter().enumerate().map(|(i, p)| (p, i)).collect();
     let at = |p: Pick| place.get(&p).copied().unwrap_or(usize::MAX);
     let search = order.search.trim().to_lowercase();
-    let hit = |name: &str, exe: &str, pid: Option<u32>| {
-        name.to_lowercase().contains(&search) || exe.to_lowercase().contains(&search) || pid.is_some_and(|pid| pid.to_string().starts_with(&search))
-    };
+    let hit = |name: &str, exe: &str, pid: Option<u32>| name.to_lowercase().contains(&search) || exe.to_lowercase().contains(&search) || pid.is_some_and(|pid| pid.to_string().starts_with(&search));
     let mut out = vec![];
     for group in [Group::Apps, Group::Background, Group::Windows] {
         let mut shown: Vec<(usize, Vec<usize>)> = vec![];
@@ -365,13 +363,7 @@ mod tests {
         assert_eq!(editor.load, Load { cpu: 0.375, memory: 750, io: 750.0, gpu: 0.3 });
         assert_eq!(app(&all, "svchost.exe").procs.len(), 2);
         let group = |k| app(&all, k).group;
-        assert_eq!([group("system"), group("csrss.exe"), group("svchost.exe"), group("sync.exe"), group("game.exe")], [
-            Group::Windows,
-            Group::Windows,
-            Group::Windows,
-            Group::Background,
-            Group::Apps
-        ]);
+        assert_eq!([group("system"), group("csrss.exe"), group("svchost.exe"), group("sync.exe"), group("game.exe")], [Group::Windows, Group::Windows, Group::Windows, Group::Background, Group::Apps]);
     }
     #[test]
     fn an_app_is_as_its_processes_are() {
@@ -398,17 +390,7 @@ mod tests {
     fn the_list_is_sorted_both_ways_within_its_groups() {
         let all = demo();
         let order = |by, up| Order { by, up, ..Default::default() };
-        assert_eq!(names(&all, &lines(&all, &order(Column::Memory, false))), [
-            "Apps 2",
-            "game",
-            "editor",
-            "Background 1",
-            "sync",
-            "Windows 3",
-            "svchost",
-            "csrss",
-            "System"
-        ]);
+        assert_eq!(names(&all, &lines(&all, &order(Column::Memory, false))), ["Apps 2", "game", "editor", "Background 1", "sync", "Windows 3", "svchost", "csrss", "System"]);
         assert_eq!(names(&all, &lines(&all, &order(Column::Cpu, true)))[1..3], ["game", "editor"]);
         assert_eq!(names(&all, &lines(&all, &order(Column::Name, true)))[6..], ["csrss", "svchost", "System"]);
         assert_eq!(names(&all, &lines(&all, &order(Column::Pid, false)))[6..], ["svchost", "csrss", "System"]);

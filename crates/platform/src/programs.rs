@@ -116,7 +116,7 @@ pub fn back(i: Instance, was: Was) {
         let _ = unsafe { SetPriorityClass(p.0, PROCESS_CREATION_FLAGS(was.priority)) };
     }
 }
-fn throttled(p: HANDLE) -> Option<(u32, u32)> {
+pub(crate) fn throttled(p: HANDLE) -> Option<(u32, u32)> {
     let mut how = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ..Default::default() };
     unsafe { GetProcessInformation(p, ProcessPowerThrottling, &mut how as *mut _ as _, size_of_val(&how) as u32) }.ok()?;
     Some((how.ControlMask, how.StateMask))
