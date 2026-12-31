@@ -20,7 +20,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 pub enum Do {
     /// Show what it is made of, or put that away. `true`: from the lines below the list.
     Row(String, bool),
-    Close(Process, bool),
+    /// From the x of its row, and whether that is below the list, or from its menu.
+    Close(Process, Option<bool>),
     /// All that nobody has used for a while.
     CloseIdle,
     Restart(Process),
@@ -183,11 +184,12 @@ pub fn name(st: &State, exe: &str) -> String {
     }
 }
 /// A finger does not see the x before it touches it, so for a finger the whole row is the row.
-pub fn tapped(mut spot: Spot, finger: bool) -> Spot {
-    if let (true, Act::Programs(Do::Close(p, below))) = (finger, &spot.act) {
-        spot.act = Act::Programs(Do::Row(p.exe.clone(), *below));
+pub fn tapped(act: Act, finger: bool) -> Act {
+    match act {
+        // The one in the menu says what it does.
+        Act::Programs(Do::Close(p, Some(below))) if finger => Act::Programs(Do::Row(p.exe, below)),
+        act => act,
     }
-    spot
 }
 /// What a spot fills up for.
 fn holds(spot: &Spot) -> Option<&Process> {
@@ -205,7 +207,7 @@ impl App {
             let n = self.screens.iter().position(|s| s.input == w)?;
             match &self.screens[n].spot(slot, p)?.0.act {
                 Act::Programs(Do::Row(exe, below)) => Some((exe.clone(), *below)),
-                Act::Programs(Do::Close(p, below)) => Some((p.exe.clone(), *below)),
+                Act::Programs(Do::Close(p, Some(below))) => Some((p.exe.clone(), *below)),
                 _ => None,
             }
         });

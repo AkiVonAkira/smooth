@@ -286,7 +286,7 @@ fn row(ui: &mut Ui, whole: Rect, p: &Process, by: By, why: Option<&Aside>) {
             ui.p.fill(x, ui.shape(x, 8.0), c.bad);
             ui.p.icon(g::CLOSE, x, 12.0, if c.edge.is_some() { c.solid.alpha(1.0) } else { Color::WHITE });
         }
-        ui.spot(x, &tr("Close {}").replace("{}", &name), 8.0, Act::Programs(Do::Close(p.clone(), below)));
+        ui.spot(x, &tr("Close {}").replace("{}", &name), 8.0, Act::Programs(Do::Close(p.clone(), Some(below))));
     }
     let v = r.cut_right(74.0);
     if !over || !closes(p) {
@@ -351,7 +351,7 @@ fn lines(st: &State, p: &Process) -> Vec<Option<Line>> {
     let line = |glyph, label: &str, act| Line { glyph, label: label.into(), back: String::new(), act: Act::Programs(act), on: None };
     let mut v = vec![];
     if closes(p) {
-        v.push(Some(Line { back: tr("{} back").replace("{}", &bytes(p.back())), ..line(g::CLOSE, tr("Close"), Do::Close(p.clone(), false)) }));
+        v.push(Some(Line { back: tr("{} back").replace("{}", &bytes(p.back())), ..line(g::CLOSE, tr("Close"), Do::Close(p.clone(), None)) }));
         v.push(Some(line(g::RESTART, tr("Restart"), Do::Restart(p.clone()))));
     }
     if st.programs.by != By::Gpu && may_end(p) && !p.elevated {
@@ -453,3 +453,6 @@ pub fn filling(cx: &Cx, r: Rect, radius: f32) -> windows::core::Result<Filling> 
         fill(p, a, 0.0, a.w, col)
     })
 }
+
+#[cfg(test)]
+mod tests;

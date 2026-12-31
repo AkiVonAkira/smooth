@@ -5,7 +5,7 @@ use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
 mod hover;
-mod programs;
+pub mod programs;
 use smooth_compose::painter::Shared;
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};

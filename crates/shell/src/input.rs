@@ -870,8 +870,8 @@ impl App {
                 match button {
                     Button::Left => {
                         let opens = matches!(spot.act, Act::Toggle(_));
-                        let spot = crate::programs::tapped(spot, self.touched.is_some());
-                        self.act(spot.act.app().filter(|_| shift).cloned().map_or(spot.act, Act::NewWindow), at);
+                        let act = crate::programs::tapped(spot.act, self.touched.is_some());
+                        self.act(act.app().filter(|_| shift).cloned().map_or(act, Act::NewWindow), at);
                         self.opened = opens.then(|| (self.pointer(), Instant::now()));
                     }
                     Button::Right => {
