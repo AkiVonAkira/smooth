@@ -102,6 +102,9 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
+        if name.starts_with("tasks") {
+            return tasks(&gfx, &st, name, args.get(1).map_or("out.png", |s| s.as_str()), scale);
+        }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
@@ -129,6 +132,25 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         Ok(())
     }
+}
+
+/// The task manager, which is a window of its own: `tasks`, `tasks-performance`, `tasks-startup`, `tasks-menu`, `tasks-ask` and the others
+/// that `tasks::view::demo` knows.
+fn tasks(gfx: &Gfx, st: &State, name: &str, out: &str, scale: f32) -> Result<()> {
+    use crate::tasks::view;
+    let mut m = view::demo(name);
+    (m.pal, m.rtl) = (Some(st.pal), smooth_core::i18n::rtl());
+    let (w, h) = if name == "tasks-least" { view::LEAST } else { view::SIZE };
+    let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
+    gfx.shared.cut();
+    let px = gfx.offscreen(pw, ph, scale, |p| {
+        view::draw(p, &m);
+    })?;
+    os::image::save_png(std::path::Path::new(out), &Pixels { w: pw, h: ph, bgra: px })?;
+    for s in gfx.shared.cut() {
+        eprintln!("does not fit: {s}");
+    }
+    Ok(())
 }
 
 /// Words made up for the picture.
