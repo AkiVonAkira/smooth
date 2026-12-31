@@ -12,11 +12,11 @@ const TAIL: f32 = 12.0 + SWITCH.0 + 12.0 + 24.0 + 12.0;
 
 pub(super) fn place(p: Place) -> &'static str {
     match p {
-        Place::UserRun => tr("Registry, for you"),
-        Place::MachineRun => tr("Registry, for everyone"),
-        Place::MachineRun32 => tr("Registry, for everyone (32-bit)"),
-        Place::UserFolder => tr("Startup folder, for you"),
-        Place::CommonFolder => tr("Startup folder, for everyone"),
+        Place::UserRun => "Registry, for you",
+        Place::MachineRun => "Registry, for everyone",
+        Place::MachineRun32 => "Registry, for everyone (32-bit)",
+        Place::UserFolder => "Startup folder, for you",
+        Place::CommonFolder => "Startup folder, for everyone",
     }
 }
 
@@ -25,22 +25,22 @@ pub(super) fn draw(v: &mut V, area: Rect) {
     let mut a = area;
     let on = m.startup.iter().filter(|s| s.on).count();
     let says = if m.startup.is_empty() {
-        tr("Nothing starts when you sign in").to_string()
+        "Nothing starts when you sign in".to_string()
     } else {
-        tr("{} of {} start when you sign in").replacen("{}", &on.to_string(), 1).replacen("{}", &m.startup.len().to_string(), 1)
+        "{} of {} start when you sign in".replacen("{}", &on.to_string(), 1).replacen("{}", &m.startup.len().to_string(), 1)
     };
     v.text(&says, a.cut_top(36.0), 13.0, 400, c.dim);
     a.cut_top(10.0);
     let from = a.w >= 520.0;
     let mut head = a.cut_top(HEADER);
-    v.right(tr("Starts"), head.cut_right(TAIL).inset(12.0, 0.0), 12.0, 400, c.dim);
+    v.right("Starts", head.cut_right(TAIL).inset(12.0, 0.0), 12.0, 400, c.dim);
     if from {
         let f = head.cut_right(FROM);
         v.p.fill(rect(f.x, f.cy() - 7.0, 1.0, 14.0), 0.0, c.line);
-        v.text(tr("From"), f.inset(12.0, 0.0), 12.0, 400, c.dim);
+        v.text("From", f.inset(12.0, 0.0), 12.0, 400, c.dim);
         v.p.fill(rect(f.right(), f.cy() - 7.0, 1.0, 14.0), 0.0, c.line);
     }
-    v.text(tr("Name"), rect(head.x + 52.0, head.y, head.w - 52.0, head.h), 12.0, 400, c.dim);
+    v.text("Name", rect(head.x + 52.0, head.y, head.w - 52.0, head.h), 12.0, 400, c.dim);
     v.p.fill(rect(a.x, a.y, a.w, 1.0), 0.0, c.line);
     a.cut_top(4.0);
     let body = a;
@@ -79,7 +79,7 @@ fn entry(v: &mut V, i: usize, s: &Startup, r: Rect, from: bool, body: Rect) {
     }
     let knob = if s.on { t.right() - 12.0 } else { t.x + 12.0 };
     v.p.circle(knob, t.cy(), 8.5, if s.on { c.on_accent } else { c.dim.alpha(c.dim.a * fade) });
-    let why = tr("Only an administrator can change it");
+    let why = "Only an administrator can change it";
     let lock = q.cut_right(24.0);
     if s.locked {
         v.p.icon(g::LOCK, lock, 12.0, c.faint);

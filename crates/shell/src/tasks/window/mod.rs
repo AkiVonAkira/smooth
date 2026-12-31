@@ -107,12 +107,26 @@ fn frame(dpi: u32) -> i32 {
     unsafe { GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) }
 }
 
+fn class() -> HSTRING {
+    HSTRING::from(format!("SmoothTasks-{:016x}", home()))
+}
+/// Closes the one that is open, and comes back when it has ended: Windows keeps the file of whatever is running.
+pub fn close() {
+    unsafe {
+        let Ok(h) = FindWindowW(&class(), None) else { return };
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() {
+            crate::guard::ended(pid, Duration::from_secs(3));
+        }
+    }
+}
+
 /// Runs until the window is closed. A second one only brings the first to the front.
 pub fn run() -> Result<()> {
-    let home = home();
-    let class = HSTRING::from(format!("SmoothTasks-{home:016x}"));
+    let class = class();
     unsafe {
-        let _one = CreateMutexW(None, false, &HSTRING::from(format!("Local\\SmoothTasks-{home:016x}")))?;
+        let _one = CreateMutexW(None, false, &HSTRING::from(format!("Local\\{class}")))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             // The first may still be making its window.
             for _ in 0..100 {
@@ -747,7 +761,7 @@ impl Window {
                 Effect::ShowFile(f) => self.work(move || data::show_file(&f)),
                 Effect::Copy(t) => {
                     if !clipboard::write(util::id(self.h), &clipboard::Clip::Text(t)) {
-                        self.m.note = Some(tr("Could not copy").into());
+                        self.m.note = Some("Could not copy".into());
                     }
                 }
                 Effect::Refresh => {
@@ -757,7 +771,7 @@ impl Window {
                     }
                 }
                 // Not through `acts::launch`: here the one of Windows is wanted, whatever stands in for it.
-                Effect::Windows => self.work(|| if util::open(&util::task_manager()) { Ok(()) } else { Err(tr("The Task Manager of Windows did not start").into()) }),
+                Effect::Windows => self.work(|| if util::open(&util::task_manager()) { Ok(()) } else { Err("The Task Manager of Windows did not start".into()) }),
                 Effect::Startup(i) => {
                     if let Some(s) = m.startup.get(i).cloned() {
                         self.work(move || data::switch(&s, !s.on));

@@ -47,28 +47,28 @@ pub(super) fn height(l: &Line) -> f32 {
 }
 fn column_name(c: Column) -> &'static str {
     match c {
-        Column::Name => tr("Name"),
-        Column::Status => tr("Status"),
-        Column::Cpu => tr("CPU"),
+        Column::Name => "Name",
+        Column::Status => "Status",
+        Column::Cpu => "CPU",
         Column::Memory => tr("Memory"),
-        Column::Io => tr("I/O"),
-        Column::Gpu => tr("GPU"),
-        Column::Pid => tr("PID"),
+        Column::Io => "I/O",
+        Column::Gpu => "GPU",
+        Column::Pid => "PID",
     }
 }
 pub(super) fn group_name(g: Group) -> &'static str {
     match g {
         Group::Apps => tr("Apps"),
-        Group::Background => tr("Background processes"),
-        Group::Windows => tr("Windows processes"),
+        Group::Background => "Background processes",
+        Group::Windows => "Windows processes",
     }
 }
 fn status_name(s: Status) -> Option<&'static str> {
     match s {
         Status::Running => None,
-        Status::Suspended => Some(tr("Suspended")),
-        Status::Efficient => Some(tr("Efficiency mode")),
-        Status::Hung => Some(tr("Not responding")),
+        Status::Suspended => Some("Suspended"),
+        Status::Efficient => Some("Efficiency mode"),
+        Status::Hung => Some("Not responding"),
     }
 }
 /// How much of something a cell stands for, 0–1: what decides how strongly it is tinted.
@@ -130,9 +130,9 @@ fn search_row(v: &mut V, r: Rect) {
     let (m, c) = (v.m, v.c);
     let s = &m.stats;
     let known = s.mem_total > 0;
-    let mut rings = vec![(tr("CPU"), s.cpu, Meter::Cpu), (tr("Memory"), part(s.mem_used, s.mem_total), Meter::Memory)];
+    let mut rings = vec![("CPU", s.cpu, Meter::Cpu), (tr("Memory"), part(s.mem_used, s.mem_total), Meter::Memory)];
     if let Some(gpu) = s.gpus.first() {
-        rings.push((tr("GPU"), gpu.load, Meter::Gpu(0)));
+        rings.push(("GPU", gpu.load, Meter::Gpu(0)));
     }
     let value_w = v.wide(&percent(1.0), 12.5, 600);
     let group = |v: &V, label: &str, words: bool| 18.0 + 6.0 + if words { v.wide(label, 12.5, 400) + 8.0 } else { 0.0 } + value_w;
@@ -175,7 +175,7 @@ fn field(v: &mut V, r: Rect) {
     v.p.icon(g::SEARCH, a.cut_left(16.0), 14.0, c.dim);
     a.cut_left(10.0);
     let text = &m.order.search;
-    let placeholder = tr("Search name, PID or path");
+    let placeholder = "Search name, PID or path";
     v.hit(r, act, placeholder, Role::Field);
     if !text.is_empty() {
         let x = a.cut_right(28.0).center(28.0, 28.0);
@@ -184,7 +184,7 @@ fn field(v: &mut V, r: Rect) {
         v.glow(x, 8.0, &act);
         v.p.icon(g::CLOSE, x, 10.0, c.dim);
         v.focus(x, 8.0, &act);
-        v.hit(x, act, tr("Clear the search"), Role::Button);
+        v.hit(x, act, "Clear the search", Role::Button);
     }
     v.page.search = Some((a, 13.0));
     if text.is_empty() {
@@ -241,7 +241,7 @@ fn header(v: &mut V, r: Rect, cols: &[(Column, f32, f32)]) {
             }
         }
         v.focus(cell.inset(2.0, 2.0), 8.0, &act);
-        v.hit(cell, act, tr("Sort by {}").replace("{}", label), Role::Button);
+        v.hit(cell, act, "Sort by {}".replace("{}", label), Role::Button);
     }
 }
 
@@ -360,7 +360,7 @@ fn cells(v: &mut V, it: &Item, r: Rect, cols: &[(Column, f32, f32)], body: Rect)
                 let (says, zero) = match col {
                     Column::Cpu => (share(it.load.cpu), it.load.cpu < 0.0005),
                     Column::Memory => (megabytes(it.load.memory as f64), it.load.memory == 0),
-                    Column::Io => (format!("{} {}", one(it.load.io / 1048576.0), tr("MB/s")), it.load.io < 5243.0),
+                    Column::Io => (format!("{} {}", one(it.load.io / 1048576.0), "MB/s"), it.load.io < 5243.0),
                     _ => (share(it.load.gpu), it.load.gpu < 0.0005),
                 };
                 let h = heat(col, &it.load, m.stats.mem_total);
@@ -387,7 +387,7 @@ fn cells(v: &mut V, it: &Item, r: Rect, cols: &[(Column, f32, f32)], body: Rect)
         v.p.icon(if open { g::DOWN } else { g::RIGHT }, x, 10.0, quiet);
         v.focus(x, 6.0, &act);
         if let Some(seen) = within(x, body) {
-            let says = if open { tr("Hide the {} processes of {}") } else { tr("Show the {} processes of {}") };
+            let says = if open { "Hide the {} processes of {}" } else { "Show the {} processes of {}" };
             v.hit(seen, act, says.replacen("{}", &n.to_string(), 1).replacen("{}", it.name, 1), Role::Toggle(open));
         }
     }
@@ -435,7 +435,7 @@ fn nothing(v: &mut V, body: Rect) {
     let c = v.c;
     let a = body.center(body.w - 40.0, 78.0);
     v.p.icon(g::SEARCH, rect(a.x, a.y, a.w, 26.0), 22.0, c.faint);
-    let title = tr("Nothing matches “{}”").replace("{}", &v.m.order.search);
+    let title = "Nothing matches “{}”".replace("{}", &v.m.order.search);
     v.center(&title, rect(a.x, a.y + 34.0, a.w, 20.0), 13.0, 600, c.dim);
-    v.center(tr("The search looks at names, PIDs and paths"), rect(a.x, a.y + 56.0, a.w, 18.0), 12.0, 400, c.faint);
+    v.center("The search looks at names, PIDs and paths", rect(a.x, a.y + 56.0, a.w, 18.0), 12.0, 400, c.faint);
 }

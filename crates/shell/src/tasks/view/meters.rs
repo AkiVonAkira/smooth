@@ -35,7 +35,7 @@ fn now(m: &Model, k: Meter) -> (String, f32) {
     let s = &m.stats;
     match k {
         Meter::Cpu => {
-            let clock = if m.processor.clock > 0.0 { format!("  {} {}", one(m.processor.clock as f64), tr("GHz")) } else { String::new() };
+            let clock = if m.processor.clock > 0.0 { format!("  {} {}", one(m.processor.clock as f64), "GHz") } else { String::new() };
             (format!("{}{clock}", percent(s.cpu)), s.cpu)
         }
         Meter::Memory => {
@@ -157,10 +157,10 @@ fn large(v: &mut V, mut a: Rect, k: Meter) {
         _ => (percent(1.0), false),
     };
     v.text(&most, top_line, 11.0, 400, c.faint);
-    v.text(tr("60 seconds"), bottom_line, 11.0, 400, c.faint);
+    v.text("60 seconds", bottom_line, 11.0, 400, c.faint);
     if legend {
         let mut l = top_line;
-        for (i, word) in [tr("Receive"), tr("Send")].iter().enumerate().rev() {
+        for (i, word) in ["Receive", "Send"].iter().enumerate().rev() {
             let col = if i == 0 { c.accent } else { c.accent.mix(c.text, 0.5) };
             let ww = v.wide(word, 11.0, 400);
             v.text(word, l.cut_right(ww), 11.0, 400, c.dim);
@@ -201,37 +201,37 @@ fn numbers(m: &Model, k: Meter) -> Vec<(&'static str, String)> {
             let threads: u32 = m.apps.iter().flat_map(|a| &a.procs).map(|p| p.threads).sum();
             let (d, rest) = (s.uptime / 86400, s.uptime % 86400);
             let up = format!("{d}:{:02}:{:02}:{:02}", rest / 3600, rest % 3600 / 60, rest % 60);
-            let mut out = vec![(tr("Use"), percent(s.cpu))];
+            let mut out = vec![("Use", percent(s.cpu))];
             if m.processor.clock > 0.0 {
-                out.push((tr("Speed"), format!("{} {}", one(m.processor.clock as f64), tr("GHz"))));
+                out.push((tr("Speed"), format!("{} {}", one(m.processor.clock as f64), "GHz")));
             }
             if m.processor.logical > 0 {
-                out.push((tr("Logical processors"), m.processor.logical.to_string()));
+                out.push(("Logical processors", m.processor.logical.to_string()));
             }
-            out.extend([(tr("Processes"), procs.to_string()), (tr("Threads"), threads.to_string()), (tr("Up time"), up)]);
+            out.extend([("Processes", procs.to_string()), ("Threads", threads.to_string()), ("Up time", up)]);
             out
         }
         Meter::Memory => {
-            vec![(tr("In use"), bytes(s.mem_used)), (tr("Available"), bytes(s.mem_total.saturating_sub(s.mem_used))), (tr("File cache"), bytes(s.cache)), (tr("Installed"), bytes(s.mem_total))]
+            vec![("In use", bytes(s.mem_used)), ("Available", bytes(s.mem_total.saturating_sub(s.mem_used))), (tr("File cache"), bytes(s.cache)), ("Installed", bytes(s.mem_total))]
         }
         Meter::Disk(l) => match s.disks.iter().find(|d| d.letter == l) {
-            Some(d) => vec![(tr("Active time"), percent(d.busy)), (tr("Free"), bytes(d.free)), (tr("Used"), bytes(d.total.saturating_sub(d.free))), (tr("Size"), bytes(d.total))],
+            Some(d) => vec![("Active time", percent(d.busy)), (tr("Free"), bytes(d.free)), ("Used", bytes(d.total.saturating_sub(d.free))), (tr("Size"), bytes(d.total))],
             None => vec![],
         },
-        Meter::Network => vec![(tr("Receive"), speed(s.down)), (tr("Send"), speed(s.up))],
+        Meter::Network => vec![("Receive", speed(s.down)), ("Send", speed(s.up))],
         Meter::Gpu(i) => {
             let Some(g) = s.gpus.get(i) else { return vec![] };
             let x = &g.sensors;
-            let mut out = vec![(tr("Use"), percent(g.load)), (tr("Memory"), format!("{} / {}", bytes(g.used), bytes(g.total)))];
+            let mut out = vec![("Use", percent(g.load)), (tr("Memory"), format!("{} / {}", bytes(g.used), bytes(g.total)))];
             let heat = g.celsius.map(|t| t.round() as u32).or(x.hottest);
             let pairs = [
                 (tr("Temperature"), some(heat, "°C")),
-                (tr("Memory temperature"), some(x.memory_heat, "°C")),
-                (tr("Clock"), some(x.clock, tr("MHz"))),
-                (tr("Memory clock"), some(x.memory_clock, tr("MHz"))),
+                ("Memory temperature", some(x.memory_heat, "°C")),
+                (tr("Clock"), some(x.clock, "MHz")),
+                ("Memory clock", some(x.memory_clock, "MHz")),
                 (tr("Power"), x.power.map(|p| x.power_limit.map_or(format!("{p} W"), |l| format!("{p} / {l} W")))),
-                (tr("Fan"), x.fan.map(|f| x.fan_part.map_or(format!("{f} {}", tr("rpm")), |p| format!("{f} {}  ({})", tr("rpm"), smooth_core::i18n::percent(p))))),
-                (tr("Voltage"), x.millivolts.map(|mv| format!("{:.2} V", mv as f64 / 1000.0))),
+                ("Fan", x.fan.map(|f| x.fan_part.map_or(format!("{f} {}", "rpm"), |p| format!("{f} {}  ({})", "rpm", smooth_core::i18n::percent(p))))),
+                ("Voltage", x.millivolts.map(|mv| format!("{:.2} V", mv as f64 / 1000.0))),
             ];
             out.extend(pairs.into_iter().filter_map(|(l, v)| Some((l, v?))));
             out

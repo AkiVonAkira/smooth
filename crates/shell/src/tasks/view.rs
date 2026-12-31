@@ -21,6 +21,8 @@ pub const LEAST: (f32, f32) = (640.0, 420.0);
 
 /// The strip of pages at the side, and where the pages begin.
 const RAIL: f32 = 56.0;
+/// How much of the ground glass keeps at least: a table is harder to read on what shows through than a pill.
+const DENSE: f32 = 0.82;
 const LEFT: f32 = 64.0;
 const PAD: f32 = 16.0;
 /// The row of the title. The buttons of the window are as high, as in a tall title bar of Windows.
@@ -43,7 +45,7 @@ pub fn draw(p: &mut Painter, m: &Model) -> Page {
     p.mirror(m.rtl);
     let (w, h) = p.size;
     let mut v = V { p, m, c, hits: vec![], page: Page::default() };
-    v.p.fill(rect(0.0, 0.0, w, h), 0.0, if m.glass { c.tint.0 } else { c.solid });
+    v.p.fill(rect(0.0, 0.0, w, h), 0.0, if m.glass { c.tint.0.alpha(c.tint.0.a.max(DENSE)) } else { c.solid });
     v.rail();
     v.head();
     let area = rect(LEFT, HEAD + 8.0, w - LEFT - PAD, h - HEAD - 8.0 - 12.0);
@@ -167,8 +169,8 @@ impl V<'_, '_> {
         let w = self.p.size.0;
         self.page.caption = rect(0.0, 0.0, w, HEAD);
         let glyph_col = if m.active { c.text } else { c.faint };
-        let maximize = if m.maximized { (RESTORE, tr("Restore")) } else { (MAXIMIZE, tr("Maximize")) };
-        for (i, (act, glyph, label)) in [(Act::Minimize, MINIMIZE, tr("Minimize")), (Act::Maximize, maximize.0, maximize.1), (Act::Close, CLOSE, tr("Close"))].into_iter().enumerate() {
+        let maximize = if m.maximized { (RESTORE, "Restore") } else { (MAXIMIZE, "Maximize") };
+        for (i, (act, glyph, label)) in [(Act::Minimize, MINIMIZE, "Minimize"), (Act::Maximize, maximize.0, maximize.1), (Act::Close, CLOSE, tr("Close"))].into_iter().enumerate() {
             let r = rect(w - (3 - i) as f32 * CAPTION, 0.0, CAPTION, HEAD);
             let lit = self.hovered(&act) || self.pressed(&act);
             let mut col = glyph_col;
@@ -187,15 +189,15 @@ impl V<'_, '_> {
         }
         let mut row = rect(LEFT, (HEAD - BUTTON) / 2.0, w - 3.0 * CAPTION - 12.0 - LEFT, BUTTON);
         let title = match m.tab {
-            Tab::Processes => tr("Processes"),
+            Tab::Processes => "Processes",
             Tab::Performance => tr("Performance"),
-            Tab::Startup => tr("Startup"),
+            Tab::Startup => "Startup",
         };
         // A line between the buttons of the page and those of the window.
         self.p.fill(rect(row.right() + 5.5, row.cy() - 10.0, 1.0, 20.0), 0.0, c.line);
         let mut buttons: Vec<(char, &str, Act, Look)> = vec![];
         if m.tab != Tab::Startup {
-            buttons.push((g::ADD, tr("Run new task"), Act::Run, Look::Primary));
+            buttons.push((g::ADD, "Run new task", Act::Run, Look::Primary));
         }
         if m.tab == Tab::Processes {
             let can = m.pick.is_some();
@@ -204,7 +206,7 @@ impl V<'_, '_> {
         if m.tab != Tab::Performance {
             buttons.push((g::REFRESH, tr("Refresh"), Act::Refresh, Look::Icon));
         }
-        buttons.push((g::MORE, tr("More"), Act::More, Look::Icon));
+        buttons.push((g::MORE, "More", Act::More, Look::Icon));
         let full = |v: &V, b: &(char, &str, Act, Look)| match b.3 {
             Look::Icon => BUTTON,
             _ => 14.0 + 16.0 + 8.0 + v.wide(b.1, 13.0, 600) + 16.0,
@@ -290,7 +292,7 @@ enum Look {
 }
 
 fn tabs() -> [(Tab, char, &'static str); 3] {
-    [(Tab::Processes, g::APPS, tr("Processes")), (Tab::Performance, CHART, tr("Performance")), (Tab::Startup, g::POWER, tr("Startup"))]
+    [(Tab::Processes, g::APPS, "Processes"), (Tab::Performance, CHART, tr("Performance")), (Tab::Startup, g::POWER, "Startup")]
 }
 
 /// With one digit after the point, also a zero, so that numbers stand in line.

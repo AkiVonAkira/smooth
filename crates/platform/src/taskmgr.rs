@@ -38,6 +38,35 @@ pub struct Reader {
     root: String,
     clock: Option<(Counters, (u64, u64))>,
 }
+/// The path of a process that may not be opened, as those of Windows are for whoever is no administrator.
+fn guarded_path(pid: u32) -> Option<String> {
+    windows_core::link!("ntdll.dll" "system" fn NtQuerySystemInformation(what: i32, out: *mut NameOf, len: u32, needed: *mut u32) -> NTSTATUS);
+    const NAME_OF_PROCESS: i32 = 88;
+    #[repr(C)]
+    struct NameOf {
+        pid: usize,
+        len: u16,
+        room: u16,
+        text: *mut u16,
+    }
+    let mut b = vec![0u16; 1024];
+    let mut q = NameOf { pid: pid as usize, len: 0, room: (b.len() * 2) as u16, text: b.as_mut_ptr() };
+    let r = unsafe { NtQuerySystemInformation(NAME_OF_PROCESS, &mut q, size_of::<NameOf>() as u32, &mut 0) };
+    let path = String::from_utf16_lossy(b.get(..q.len as usize / 2)?);
+    (r == STATUS_SUCCESS && path.contains('\\')).then(|| with_letter(&path))
+}
+/// `\Device\HarddiskVolume3\Windows\…` as `C:\Windows\…`.
+fn with_letter(path: &str) -> String {
+    use windows::Win32::Storage::FileSystem::QueryDosDeviceW;
+    let on = |letter: char| {
+        let mut b = [0u16; 512];
+        let n = unsafe { QueryDosDeviceW(&HSTRING::from(format!("{letter}:")), Some(&mut b)) };
+        let rest = path.strip_prefix(&text(&b)).filter(|r| n > 0 && r.starts_with('\\'))?;
+        Some(format!("{letter}:{rest}"))
+    };
+    crate::stats::letters().into_iter().find_map(|(letter, _)| on(letter)).unwrap_or_else(|| path.to_string())
+}
+
 /// Longer than that between two readings, and what was counted meanwhile is no longer the present.
 const GAP: Duration = Duration::from_secs(5);
 impl Reader {
@@ -82,8 +111,7 @@ impl Reader {
         out
     }
     fn learn(&mut self, e: &Entry) -> Known {
-        // Those of Windows itself keep their path to themselves.
-        let exe = process_path(e.id.pid).filter(|p| !p.is_empty()).unwrap_or_else(|| e.name.clone());
+        let exe = process_path(e.id.pid).filter(|p| !p.is_empty()).or_else(|| guarded_path(e.id.pid)).unwrap_or_else(|| e.name.clone());
         let name = match known(&exe) {
             Some(n) => n.to_string(),
             None if exe.contains('\\') => self.names.entry(exe.to_lowercase()).or_insert_with(|| crate::wins::describe(&exe)).clone(),
@@ -94,7 +122,15 @@ impl Reader {
     /// The windows the taskbar would show, those of other virtual desktops too.
     fn windows(&mut self) -> Vec<Window> {
         let all = self.lister.list(true).into_iter().filter(|w| w.1.is_none() && w.0.pid != 0);
-        all.map(|(w, _)| Window { pid: w.pid, hung: crate::wins::hung(w.hwnd), title: w.title }).collect()
+        let mut out: Vec<Window> = all.map(|(w, _)| Window { pid: w.pid, hung: crate::wins::hung(w.hwnd), title: w.title }).collect();
+        // One without a title makes an app of its program, too.
+        for h in crate::wins::all().into_iter().map(crate::util::id).filter(|h| crate::wins::stays(*h)) {
+            let pid = crate::wins::pid(crate::util::hwnd(h));
+            if pid != 0 && !out.iter().any(|w| w.pid == pid) {
+                out.push(Window { pid, hung: crate::wins::hung(h), title: crate::wins::title(h) });
+            }
+        }
+        out
     }
     /// The clock of the processor now, in GHz, as the Task Manager shows it.
     pub fn clock(&mut self) -> f32 {
@@ -373,6 +409,16 @@ mod tests {
         let clock = r.clock();
         println!("{name}, {logical} logical, {clock:.2} GHz");
         assert!(!name.is_empty() && logical >= 1 && (0.2..10.0).contains(&clock), "{name} {logical} {clock}");
+    }
+    #[test]
+    fn a_path_is_known_without_opening_the_process() {
+        let me = std::process::id();
+        let (asked, opened) = (guarded_path(me).unwrap(), process_path(me).unwrap());
+        assert!(asked.eq_ignore_ascii_case(&opened), "{asked} and {opened}");
+        // Nobody may open those of Windows without rights, but where they are is no secret.
+        let all = Reader::default().procs();
+        let of = |name: &str| all.iter().find(|p| p.exe.to_lowercase().ends_with(name)).map(|p| p.exe.to_lowercase());
+        assert!(of("\\system32\\services.exe").is_some_and(|p| p[1..].starts_with(":\\windows\\")), "{:?}", of("services.exe"));
     }
     #[test]
     #[ignore = "measures this computer"]

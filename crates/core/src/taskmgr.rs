@@ -180,7 +180,7 @@ pub fn apps(procs: Vec<Proc>, windows: &[Window], system_root: &str, gpu: impl F
         let exe = a.exe.to_lowercase();
         a.group = if a.procs.iter().any(|p| shown.contains(&p.id.pid)) {
             Group::Apps
-        } else if crate::programs::system(&a.exe) || exe.starts_with(&root) {
+        } else if crate::programs::system(&a.exe) || exe.starts_with(&root) && !crate::programs::host(&a.exe) {
             Group::Windows
         } else {
             Group::Background

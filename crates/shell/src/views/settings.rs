@@ -587,11 +587,11 @@ fn stand_ins(l: &mut List) {
         let ours = t == Tool::TaskManager && l.ui.st.cfg.tools.smooth_tasks;
         match l.ui.st.cfg.tools.chosen(t) {
             Some(p) => l.button(title, p, tr("Reset"), Act::Set(Rc::new(move |c| c.tools.slot(t).clear()))),
-            None if ours => l.button(title, tr("The one of Smooth"), tr("Choose"), Act::ChooseTool(t)),
+            None if ours => l.button(title, "The one of Smooth", tr("Choose"), Act::ChooseTool(t)),
             None => l.button(title, tr("The one that comes with Windows"), tr("Choose"), Act::ChooseTool(t)),
         }
         if t == Tool::TaskManager && l.ui.st.cfg.tools.chosen(t).is_none() {
-            l.toggle(tr("Smooth's own Task Manager"), tr("Opens instead of that of Windows. Its menu still has the one of Windows"), ours, |c| c.tools.smooth_tasks ^= true);
+            l.toggle("Smooth's own Task Manager", "Opens instead of that of Windows. Its menu still has the one of Windows", ours, |c| c.tools.smooth_tasks ^= true);
         }
     }
 }
@@ -1249,7 +1249,7 @@ fn keys(l: &mut List) {
     if cfg.general.win_key {
         l.toggle("Win+S", tr("Opens this search. Switched off, that of Windows"), cfg.general.search_key, |c| c.general.search_key ^= true);
     }
-    l.toggle("Ctrl+Shift+Esc", tr("Opens the Task Manager of Smooth. While Smooth is not running, that of Windows comes"), cfg.keys.tasks, |c| c.keys.tasks ^= true);
+    l.toggle("Ctrl+Shift+Esc", "Opens the Task Manager of Smooth. While Smooth is not running, that of Windows comes", cfg.keys.tasks, |c| c.keys.tasks ^= true);
     l.section(tr("All shortcuts"));
     for (k, t) in [
         ("Win", tr("Start and search")),

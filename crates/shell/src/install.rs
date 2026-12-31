@@ -169,6 +169,7 @@ pub fn uninstall() -> Done {
     }
     let to = home().join("smooth.exe");
     call(Call::Quit);
+    crate::tasks::window::close();
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
     if claude_undo().is_ok() {

@@ -44,7 +44,7 @@ pub fn demo(name: &str) -> Model {
         "tasks-least" => {
             m.pick = Some(Pick::App(key("parley")));
             m.focus = Some(Act::Pick(Pick::App(key("parley"))));
-            m.note = Some(tr("Windows does not let System be ended").into());
+            m.note = Some("Windows does not let System be ended".into());
         }
         _ => {
             m.order.open.insert(key("smooth"));

@@ -65,16 +65,16 @@ fn sheet(v: &V, r: Rect, radius: f32) {
 fn items(m: &Model, of: &MenuOf) -> Vec<Option<Item>> {
     match of {
         MenuOf::More => vec![
-            item(g::WINDOW, tr("Task Manager of Windows"), Act::Windows),
+            item(g::WINDOW, "Task Manager of Windows", Act::Windows),
             Some(Item { glyph: if m.paused { g::PLAY } else { g::PAUSE }, label: if m.paused { tr("Resume") } else { tr("Pause") }.into(), act: Some(Act::Pause), bad: false, on: None }),
         ],
         MenuOf::Startup(i) => {
             let Some(s) = m.startup.get(*i) else { return vec![] };
-            let toggle = if s.on { tr("Do not start it") } else { tr("Start it when I sign in") };
+            let toggle = if s.on { "Do not start it" } else { "Start it when I sign in" };
             vec![
                 Some(Item { glyph: g::POWER, label: toggle.into(), act: Some(Act::Startup(*i)), bad: false, on: None }),
                 None,
-                item(g::FOLDER, tr("Show the file"), Act::ShowFile(s.exe.clone())),
+                item(g::FOLDER, "Show the file", Act::ShowFile(s.exe.clone())),
                 item(g::COPY, tr("Copy the path"), Act::CopyPath(s.exe.clone())),
             ]
         }
@@ -92,9 +92,9 @@ fn items(m: &Model, of: &MenuOf) -> Vec<Option<Item>> {
             };
             vec![
                 Some(Item { glyph: g::CLOSE, label: tr("End task").into(), act: end, bad: true, on: None }),
-                Some(Item { glyph: g::LEAF, label: tr("Efficiency mode").into(), act: Some(Act::Efficiency(pick.clone())), bad: false, on: Some(status == Status::Efficient) }),
+                Some(Item { glyph: g::LEAF, label: "Efficiency mode".into(), act: Some(Act::Efficiency(pick.clone())), bad: false, on: Some(status == Status::Efficient) }),
                 None,
-                item(g::FOLDER, tr("Show the file"), Act::ShowFile(exe.into())),
+                item(g::FOLDER, "Show the file", Act::ShowFile(exe.into())),
                 item(g::COPY, tr("Copy the path"), Act::CopyPath(exe.into())),
             ]
         }
@@ -114,7 +114,7 @@ fn menu(v: &mut V, menu: &Menu) {
     let x = if ax + mw > w - 8.0 { (ax - mw).max(8.0) } else { ax };
     let y = if ay + mh > h - 8.0 { (ay - mh).max(8.0) } else { ay };
     let r = rect(x, y, mw, mh);
-    v.hit(rect(0.0, 0.0, w, h), Act::Dismiss, tr("Close the menu"), Role::Button);
+    v.hit(rect(0.0, 0.0, w, h), Act::Dismiss, "Close the menu", Role::Button);
     sheet(v, r, ROUND);
     let mut a = r.inset(EDGE, EDGE);
     for i in all {
@@ -169,8 +169,8 @@ fn ask(v: &mut V, pick: &Pick, name: &str, n: usize) {
     }
     let cw = 400.0f32.min(w - 48.0);
     let inner = cw - 48.0;
-    let title = tr("End {}?").replace("{}", name);
-    let body = tr("All {} of its processes end with it. What is not saved in them is lost.").replace("{}", &n.to_string());
+    let title = "End {}?".replace("{}", name);
+    let body = "All {} of its processes end with it. What is not saved in them is lost.".replace("{}", &n.to_string());
     let th = v.p.height(&title, 17.0, 600, inner);
     let bh = v.p.height(&body, 13.0, 400, inner);
     let ch = 24.0 + th + 10.0 + bh + 24.0 + 32.0 + 24.0;
@@ -195,13 +195,13 @@ fn ask(v: &mut V, pick: &Pick, name: &str, n: usize) {
     if v.hovered(&end_act) {
         v.p.fill(end, 14.0, Color::WHITE.alpha(0.1));
     }
-    v.center(tr("End all"), end.inset(8.0, 0.0), 13.0, 600, ink);
+    v.center("End all", end.inset(8.0, 0.0), 13.0, 600, ink);
     v.plate(cancel, 14.0, c.track);
     v.glow(cancel, 14.0, &cancel_act);
     v.center(tr("Cancel"), cancel.inset(8.0, 0.0), 13.0, 600, c.text);
     v.focus(end.inset(-3.0, -3.0), 17.0, &end_act);
     v.focus(cancel.inset(-3.0, -3.0), 17.0, &cancel_act);
-    v.hit(end, end_act, tr("End all"), Role::Button);
+    v.hit(end, end_act, "End all", Role::Button);
     v.hit(cancel, cancel_act, tr("Cancel"), Role::Button);
 }
 
