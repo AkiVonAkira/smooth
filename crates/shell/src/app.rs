@@ -2873,6 +2873,7 @@ impl App {
             What::Widget(i) if i.meter() => {
                 self.st.top.clear();
                 self.st.programs.closed();
+                self.st.programs.from = Some(self.pointer());
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {

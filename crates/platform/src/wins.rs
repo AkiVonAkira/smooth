@@ -159,7 +159,7 @@ pub fn profile(h: isize, app: &str) -> Option<Profile> {
         whole.then(|| Profile { app: app.into(), name, icon: icon.unwrap_or_default().into(), command })
     }
 }
-fn process_aumid(pid: u32) -> Option<String> {
+pub(crate) fn process_aumid(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let (mut b, mut n) = ([0u16; 256], 256u32);
@@ -262,6 +262,10 @@ pub fn menu_of(process: u32, known: impl Fn(isize) -> bool) -> bool {
 /// The window itself, or the main one if it is a dialog of it.
 pub fn root_owner(h: isize) -> isize {
     unsafe { id(GetAncestor(hwnd(h), GA_ROOTOWNER)) }
+}
+/// The process whose window this is now; 0 for an app from the Store that is out of its frame.
+pub fn process(h: isize) -> u32 {
+    owner_of(hwnd(h)).pid
 }
 /// Every top-level window, seen or not.
 pub fn all() -> Vec<HWND> {

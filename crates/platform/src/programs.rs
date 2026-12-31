@@ -1,6 +1,6 @@
 //! What the lists of programs need from Windows besides the list itself: where the memory went, what a process does for its program,
 //! and how to slow one down. Asked only while such a panel is open.
-use smooth_core::programs::{Kind, Slowed};
+use smooth_core::programs::{Kind, Slowed, Was};
 use smooth_core::stats::Instance;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -21,83 +21,108 @@ pub fn memory() -> Option<(u64, u64)> {
     (r == STATUS_SUCCESS && n as usize >= (CACHE + 1) * 4).then(|| (b[FREE] as u64 * PAGE, b[CACHE] as u64 * PAGE))
 }
 
-struct Open(HANDLE);
+pub(crate) struct Open(pub HANDLE);
 impl Drop for Open {
     fn drop(&mut self) {
         let _ = unsafe { CloseHandle(self.0) };
     }
 }
 /// The very process that was in the list, not another one that has its number now.
-fn open(i: &Instance, access: PROCESS_ACCESS_RIGHTS) -> Option<Open> {
+pub(crate) fn open(i: &Instance, access: PROCESS_ACCESS_RIGHTS) -> Option<Open> {
     unsafe {
         let p = Open(OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, false, i.pid).ok()?);
-        let (mut from, mut to, mut kernel, mut user) = Default::default();
-        GetProcessTimes(p.0, &mut from, &mut to, &mut kernel, &mut user).ok()?;
-        ((from.dwHighDateTime as u64) << 32 | from.dwLowDateTime as u64 == i.started).then_some(p)
+        (since(p.0)? == i.started).then_some(p)
     }
 }
-/// Who a process runs for, as Windows writes it into memory.
-fn user(p: HANDLE) -> Option<[u64; 16]> {
-    unsafe {
+fn since(p: HANDLE) -> Option<u64> {
+    let (mut from, mut to, mut kernel, mut user) = Default::default();
+    unsafe { GetProcessTimes(p, &mut from, &mut to, &mut kernel, &mut user) }.ok()?;
+    Some((from.dwHighDateTime as u64) << 32 | from.dwLowDateTime as u64)
+}
+/// When the process with this number was started, as the lists tell it.
+pub fn started(pid: u32) -> Option<u64> {
+    let p = Open(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    since(p.0)
+}
+/// Who a process runs for, or how much it may do. The answer points into itself, so it must never move.
+struct Token(Box<[u64; 16]>);
+impl Token {
+    fn of(p: HANDLE, what: TOKEN_INFORMATION_CLASS) -> Option<Token> {
         let mut t = HANDLE::default();
-        OpenProcessToken(p, TOKEN_QUERY, &mut t).ok()?;
-        let t = Open(t);
-        let mut b = [0u64; 16];
-        GetTokenInformation(t.0, TokenUser, Some(b.as_mut_ptr() as _), size_of_val(&b) as u32, &mut 0).ok()?;
-        Some(b)
+        unsafe { OpenProcessToken(p, TOKEN_QUERY, &mut t) }.ok()?;
+        let (t, mut b) = (Open(t), Box::new([0u64; 16]));
+        unsafe { GetTokenInformation(t.0, what, Some(b.as_mut_ptr() as _), size_of_val(&*b) as u32, &mut 0) }.ok()?;
+        Some(Token(b))
+    }
+    /// Both kinds of answer begin with one.
+    fn sid(&self) -> PSID {
+        unsafe { (*(self.0.as_ptr() as *const SID_AND_ATTRIBUTES)).Sid }
     }
 }
-fn ours(p: HANDLE) -> bool {
-    let sid = |b: &[u64; 16]| unsafe { (*(b.as_ptr() as *const TOKEN_USER)).User.Sid };
-    // The number is part of the answer, so both have to stay where they are.
-    match (user(p), user(unsafe { GetCurrentProcess() })) {
-        (Some(a), Some(b)) => unsafe { EqualSid(sid(&a), sid(&b)) }.is_ok(),
+pub(crate) fn ours(p: HANDLE) -> bool {
+    match (Token::of(p, TokenUser), Token::of(unsafe { GetCurrentProcess() }, TokenUser)) {
+        (Some(a), Some(b)) => unsafe { EqualSid(a.sid(), b.sid()) }.is_ok(),
         _ => false,
     }
 }
-/// What a process of the user does for its program. The command line it is read from is wiped before this returns.
-pub fn kind(i: &Instance, exe: &str) -> Kind {
+/// How much a process may do: more for an administrator, less for what is shut in.
+pub(crate) fn level(p: HANDLE) -> Option<u32> {
+    let t = Token::of(p, TokenIntegrityLevel)?;
+    unsafe {
+        let last = (*GetSidSubAuthorityCount(t.sid())).checked_sub(1)?;
+        Some(*GetSidSubAuthority(t.sid(), last as u32))
+    }
+}
+/// Hands the command line of a process to `use_it`, and wipes it before this returns.
+pub(crate) fn command<R>(p: &Open, use_it: impl FnOnce(&[u16]) -> R) -> Option<R> {
     windows_core::link!("ntdll.dll" "system" fn NtQueryInformationProcess(process: HANDLE, what: i32, out: *mut u64, len: u32, needed: *mut u32) -> NTSTATUS);
     const COMMAND_LINE: i32 = 60;
-    let Some(p) = open(i, PROCESS_ACCESS_RIGHTS(0)).filter(|p| ours(p.0)) else { return Kind::Main };
     // No command line is longer than 32767 letters.
     let (mut b, mut n) = (vec![0u64; 8200], 0);
     let r = unsafe { NtQueryInformationProcess(p.0, COMMAND_LINE, b.as_mut_ptr(), (b.len() * 8) as u32, &mut n) };
-    let mut kind = Kind::Main;
+    let mut out = None;
     if r == STATUS_SUCCESS {
         // Its length in bytes, and where in the answer it is.
         let (len, from) = ((b[0] & 0xFFFF) as usize / 2, (b[1] as usize).wrapping_sub(b.as_ptr() as usize) / 2);
         let all = unsafe { std::slice::from_raw_parts(b.as_ptr() as *const u16, b.len() * 4) };
-        kind = from.checked_add(len).and_then(|to| all.get(from..to)).map_or(kind, |line| smooth_core::programs::kind(line, exe));
+        out = from.checked_add(len).and_then(|to| all.get(from..to)).map(use_it);
     }
     b.fill(0);
     std::hint::black_box(&b);
-    kind
+    out
+}
+pub fn kind(i: &Instance, exe: &str) -> Kind {
+    let p = open(i, PROCESS_ACCESS_RIGHTS(0)).filter(|p| ours(p.0));
+    p.and_then(|p| command(&p, |line| smooth_core::programs::kind(line, exe))).unwrap_or(Kind::Main)
 }
 
-/// Lets a process take its time, as the efficiency mode of the Task Manager does. Returns how important it was before.
-pub fn slow(i: Instance) -> Option<u32> {
+/// Lets a process take its time, as the efficiency mode of the Task Manager does. Returns how it was before.
+pub fn slow(i: Instance) -> Option<Was> {
     let p = open(&i, PROCESS_SET_INFORMATION)?;
     unsafe {
-        let was = GetPriorityClass(p.0);
-        if was == 0 || SetPriorityClass(p.0, IDLE_PRIORITY_CLASS).is_err() {
+        let was = Was { priority: GetPriorityClass(p.0), eco: throttled(p.0) };
+        if was.priority == 0 || SetPriorityClass(p.0, IDLE_PRIORITY_CLASS).is_err() {
             return None;
         }
-        throttle(p.0, true);
+        const SPEED: u32 = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+        throttle(p.0, was.eco.map_or((SPEED, SPEED), |(mask, state)| (mask | SPEED, state | SPEED)));
         Some(was)
     }
 }
-/// The way it was.
-pub fn back(i: Instance, was: u32) {
+pub fn back(i: Instance, was: Was) {
     if let Some(p) = open(&i, PROCESS_SET_INFORMATION) {
-        throttle(p.0, false);
-        let _ = unsafe { SetPriorityClass(p.0, PROCESS_CREATION_FLAGS(was)) };
+        // Without a mask Windows decides, as it does for those that never said anything.
+        throttle(p.0, was.eco.unwrap_or_default());
+        let _ = unsafe { SetPriorityClass(p.0, PROCESS_CREATION_FLAGS(was.priority)) };
     }
 }
-fn throttle(p: HANDLE, on: bool) {
-    // Without the mask Windows decides again.
-    let bits = if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 };
-    let how = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: bits, StateMask: bits };
+fn throttled(p: HANDLE) -> Option<(u32, u32)> {
+    let mut how = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ..Default::default() };
+    unsafe { GetProcessInformation(p, ProcessPowerThrottling, &mut how as *mut _ as _, size_of_val(&how) as u32) }.ok()?;
+    Some((how.ControlMask, how.StateMask))
+}
+fn throttle(p: HANDLE, (mask, state): (u32, u32)) {
+    let how = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: mask, StateMask: state };
     // Before Windows 11 there is only the priority.
     let _ = unsafe { SetProcessInformation(p, ProcessPowerThrottling, &how as *const _ as _, size_of_val(&how) as u32) };
 }
@@ -160,10 +185,7 @@ pub fn empty_cache() -> Result<()> {
 mod tests {
     use super::*;
     fn started(child: &std::process::Child) -> Instance {
-        use std::os::windows::io::AsRawHandle;
-        let (mut from, mut b, mut c, mut d) = Default::default();
-        unsafe { GetProcessTimes(HANDLE(child.as_raw_handle()), &mut from, &mut b, &mut c, &mut d) }.unwrap();
-        Instance { pid: child.id(), started: (from.dwHighDateTime as u64) << 32 | from.dwLowDateTime as u64 }
+        Instance { pid: child.id(), started: super::started(child.id()).unwrap() }
     }
     fn child(args: &[&str]) -> std::process::Child {
         std::process::Command::new(crate::util::system("ping.exe")).args(["-n", "30", "127.0.0.1"]).args(args).stdout(std::process::Stdio::null()).spawn().unwrap()
@@ -184,13 +206,28 @@ mod tests {
         let now = || unsafe { GetPriorityClass(open(&i, PROCESS_ACCESS_RIGHTS(0)).unwrap().0) };
         let before = now();
         assert_eq!(slow(Instance { started: i.started + 1, ..i }), None, "another one with the same number");
-        assert_eq!((slow(i), now()), (Some(before), Slowed::IDLE));
-        back(i, before);
-        assert_eq!(now(), before);
+        let eco = || throttled(open(&i, PROCESS_SET_INFORMATION).unwrap().0);
+        // It has said itself that it wants to be fast. Where Windows knows no such thing, the priority is all there is.
+        throttle(open(&i, PROCESS_SET_INFORMATION).unwrap().0, (PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0));
+        let said = eco();
+        assert_eq!((slow(i), now()), (Some(Was { priority: before, eco: said }), Slowed::IDLE));
+        assert_eq!(eco(), said.map(|s| (s.0, PROCESS_POWER_THROTTLING_EXECUTION_SPEED)));
+        back(i, Was { priority: before, eco: said });
+        assert_eq!((now(), eco()), (before, said));
         assert!(!ended(&[i], Duration::from_millis(20)));
         c.kill().unwrap();
         assert!(ended(&[i], Duration::from_secs(5)));
         c.wait().unwrap();
+    }
+    #[test]
+    fn who_a_process_runs_for_stays_readable_where_it_is_moved() {
+        let own = unsafe { GetCurrentProcess() };
+        let all: Vec<Token> = (0..8).filter_map(|_| Token::of(own, TokenUser)).collect();
+        for t in all.iter().rev() {
+            let (from, at) = (t.0.as_ptr() as usize, t.sid().0 as usize);
+            assert!((from..from + 128).contains(&at), "the number is in the answer that was kept");
+        }
+        assert!(ours(own) && level(own).is_some_and(|l| l > 0));
     }
     #[test]
     fn a_process_of_the_user_says_what_it_is() {

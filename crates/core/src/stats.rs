@@ -27,6 +27,8 @@ pub struct Process {
     pub elevated: bool,
     /// What it is made of, while its row is open.
     pub parts: Vec<crate::programs::Part>,
+    /// It has ended, and only its row is still there because somebody points at the list.
+    pub gone: bool,
 }
 impl Process {
     /// How much memory there is again without it.
@@ -103,7 +105,7 @@ fn name(exe: &str) -> &str {
     exe.rsplit(['\\', '/']).next().unwrap_or(exe)
 }
 /// What starts programs that have nothing to do with it. Our own bar does, too.
-fn launcher(exe: &str) -> bool {
+pub(crate) fn launcher(exe: &str) -> bool {
     const ALL: [&str; 14] = [
         "explorer.exe",
         "services.exe",

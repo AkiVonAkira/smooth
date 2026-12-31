@@ -94,6 +94,8 @@ fn windows_itself_is_no_program() {
     assert!(all.iter().all(|p| !system(&p.exe)));
     assert_eq!(all.iter().map(|p| p.count()).sum::<usize>(), tree().len() - 4, "all others count once");
     assert!(!system(r"C:\Games\System"), "with a path it is somebody else");
+    assert!(system(r"C:\Windows\System32\wbem\WmiPrvSE.exe") && system("csrss.exe") && !system(r"C:\Games\services.exe"));
+    assert!(!system(r"C:\Windows\System32\svchost.exe"), "they are most of what Windows takes, so they have a row");
 }
 #[test]
 fn a_row_is_open_and_shows_its_parts() {
@@ -162,11 +164,11 @@ fn programs_windows_and_the_rest_are_a_hundred_percent() {
 #[test]
 fn rows_keep_their_places_while_somebody_aims_at_them() {
     let p = |exe: &str, cpu: f32| Process { exe: exe.into(), cpu, ..Default::default() };
-    let part = |label, cpu| Part { label, count: 1, memory: 0, cpu, gpu: 0.0 };
+    let part = |label, cpu| Part { label, count: 1, memory: 0, cpu, gpu: 0.0, gone: false };
     let (main, tabs) = (Label::Own(Kind::Main), Label::Own(Kind::Tabs));
     let old = vec![Process { parts: vec![part(main.clone(), 0.2), part(tabs.clone(), 0.1)], ..p("a.exe", 0.3) }, p("b.exe", 0.2), p("c.exe", 0.1)];
     let new = vec![p("new.exe", 0.9), p("c.exe", 0.5), Process { parts: vec![part(tabs.clone(), 0.3), part(main.clone(), 0.1)], ..p("A.EXE", 0.4) }];
-    let now = keep(&old, new);
+    let now = keep(&old, new, false);
     assert_eq!(now.iter().map(|p| (p.exe.as_str(), p.cpu)).collect::<Vec<_>>(), [("A.EXE", 0.4), ("c.exe", 0.5), ("new.exe", 0.9)]);
     assert_eq!(now[0].parts.iter().map(|x| x.label.clone()).collect::<Vec<_>>(), [main, tabs]);
 }
@@ -266,8 +268,9 @@ fn letting_go_early_does_nothing() {
 #[test]
 fn slow_and_back_to_what_each_was() {
     let [a, b, c, d] = [1, 2, 3, 4].map(|pid| Instance { pid, started: 9 });
-    let priority = std::cell::RefCell::new(HashMap::from([(a, 32), (b, 0x4000), (c, Slowed::IDLE)]));
-    let slow = |i: Instance| priority.borrow_mut().insert(i, Slowed::IDLE);
+    let was = |priority, eco| Was { priority, eco };
+    let priority = std::cell::RefCell::new(HashMap::from([(a, was(32, Some((1, 0)))), (b, was(0x4000, None)), (c, was(Slowed::IDLE, Some((0, 0))))]));
+    let slow = |i: Instance| priority.borrow_mut().insert(i, was(Slowed::IDLE, Some((1, 1))));
     let row = |all: &[Instance]| Process { all: all.into(), ..Default::default() };
     let mut s = Slowed::default();
     assert!(!s.on(&row(&[a])));
@@ -278,7 +281,7 @@ fn slow_and_back_to_what_each_was() {
     assert_eq!(priority.borrow().values().collect::<HashSet<_>>().len(), 1);
     let all = s.all();
     s.back(&all, |i, was| _ = priority.borrow_mut().insert(i, was));
-    assert_eq!(*priority.borrow(), HashMap::from([(a, 32), (b, 0x4000), (c, 32)]), "neither slow from the beginning nor lost");
+    assert_eq!(*priority.borrow(), HashMap::from([(a, was(32, Some((1, 0)))), (b, was(0x4000, None)), (c, was(32, Some((1, 0))))]), "neither slow from the beginning nor lost");
     assert!(!s.on(&row(&[a, b, c])));
     assert!(!s.slow(&[d], |_| None) && !s.on(&row(&[d])), "one that Windows protects");
 }
@@ -286,4 +289,66 @@ fn slow_and_back_to_what_each_was() {
 fn some_go_by_the_name_people_know() {
     let names = ["MsMpEng.exe", r"C:\Apps\T3 Code (Nightly).exe", r"C:\Apps\t3.exe", "dwm.exe", r"C:\Apps\zen.exe"].map(known);
     assert_eq!(names, [Some("Microsoft Defender"), Some("T3 Code"), Some("T3 Code"), Some("Desktop Window Manager"), None]);
+    let windows = ["svchost.exe", "SearchHost.exe", "StartMenuExperienceHost.exe"].map(|e| known(&format!(r"C:\Windows\{e}")));
+    assert_eq!(windows, [Some("Windows services"), Some("Windows Search"), Some("Start menu")]);
+}
+#[test]
+fn nothing_moves_under_a_pointer_even_when_a_program_ends() {
+    let part = |k, cpu| Part { label: Label::Own(k), count: 1, memory: 0, cpu, gpu: 0.0, gone: false };
+    let p = |exe: &str, cpu: f32, parts: Vec<Part>| Process { exe: exe.into(), cpu, parts, ..Default::default() };
+    let old = vec![p("a.exe", 0.4, vec![]), p("b.exe", 0.3, vec![part(Kind::Tabs, 0.2), part(Kind::Main, 0.1), part(Kind::Helpers, 0.0)]), p("c.exe", 0.2, vec![])];
+    let new = || vec![p("new.exe", 0.9, vec![]), p("c.exe", 0.8, vec![part(Kind::Main, 0.8)]), p("B.exe", 0.1, vec![part(Kind::Graphics, 0.1), part(Kind::Main, 0.1)])];
+    let rows = |all: &[Process]| all.iter().map(|p| (p.exe.clone(), p.cpu, p.gone)).collect::<Vec<_>>();
+    let mut now = keep(&old, new(), true);
+    let there = [("a.exe".into(), 0.4, true), ("B.exe".into(), 0.1, false), ("c.exe".into(), 0.8, false), ("new.exe".into(), 0.9, false)];
+    assert_eq!(rows(&now), there);
+    let of = |p: &Process| p.parts.iter().map(|x| (x.label.clone(), x.gone)).collect::<Vec<_>>();
+    assert_eq!(of(&now[1]), [(Label::Own(Kind::Tabs), true), (Label::Own(Kind::Main), false), (Label::Own(Kind::Helpers), true)], "as many lines as before");
+    assert_eq!(of(&now[2]).len(), 1, "one that was just opened shows them");
+    now = keep(&now, new(), true);
+    assert_eq!(rows(&now), there);
+    let_go(&mut now);
+    assert_eq!((rows(&now), of(&now[0])), (there[1..].to_vec(), vec![(Label::Own(Kind::Main), false)]));
+    assert_eq!(rows(&keep(&old, new(), false)), there[1..].to_vec(), "with a row open and nobody there they go at once");
+
+    let idle = |e: &str, secs| Aside::Idle(e.into(), secs);
+    let below = [idle("a.exe", 1), idle("b.exe", 2)];
+    let next = || vec![idle("c.exe", 3), idle("b.exe", 4)];
+    assert_eq!(keep_aside(&below, next(), true), [idle("a.exe", 1), idle("b.exe", 4)]);
+    assert_eq!(keep_aside(&[], next(), true), [], "none comes, for that would push the list up");
+    assert_eq!(keep_aside(&below, next(), false), [idle("b.exe", 4), idle("c.exe", 3)]);
+}
+#[test]
+fn a_number_that_belongs_to_another_program_by_now_closes_nothing() {
+    let [a, b, c] = [1, 2, 3].map(|pid| Instance { pid, started: 10 });
+    let windows = [(100, 1), (200, 2), (300, 3), (400, 9), (500, 1), (600, 3)];
+    let started = |pid| (pid != 3).then_some(if pid == 2 { 11 } else { 10 }).or(Some(10));
+    let owner = |w| match w {
+        500 => 7,
+        600 => 0,
+        w => (w / 100) as u32,
+    };
+    assert_eq!(still_theirs(&[a, b, c], windows.into_iter(), owner, started), [(100, a), (300, c), (600, c)]);
+    assert_eq!(still_theirs(&[a], windows.into_iter(), owner, |_| None), [], "it has ended");
+}
+#[test]
+fn a_program_starts_again_with_its_own_words() {
+    const EXE: &str = r"C:\Some Apps\Zen.exe";
+    let of = |line: &str| arguments(&line.encode_utf16().collect::<Vec<_>>(), EXE).map(|w| String::from_utf16(&w).unwrap());
+    let is = |line: &str, words: &str| assert_eq!(of(line).as_deref(), Some(words), "{line}");
+    is(r#""C:\Some Apps\Zen.exe" --profile-directory="Profile 1"  -P "a b" "C:\x y\\" z"#, r#" --profile-directory="Profile 1" -P "a b" "C:\x y\\" z"#);
+    is(r"c:\some apps\zen.EXE --portable", " --portable");
+    is("zen --x", " --x");
+    is(r"D:\zen.exe", "");
+    assert_eq!((of(r"C:\Some Apps\Other.exe --x"), of(r#""never closed"#)), (None, None), "half a path is no word");
+    is(r#"zen.exe -silent --a --start-minimized -os-autostart --hidden /minimized "--background" --autostart -Tray b"#, " --a b");
+    is("zen.exe --tray=1 --hidden-tabs hidden tray ---tray", " --tray=1 --hidden-tabs hidden tray ---tray");
+    is(r#"zen.exe say \"hello --tray\" "--x --tray""#, r#" say \"hello --tray\" "--x --tray""#);
+}
+#[test]
+fn a_helper_is_started_by_its_own_program() {
+    let up = r"C:\Apps\Steam\steam.exe";
+    assert!(helper(r"C:\apps\steam\bin\webhelper.exe", up) && helper(up, up) && helper(r"C:\Apps\Chat\Chat.exe", r"C:\Apps\Chat\app-1\Update.exe"));
+    assert!(!helper(r"C:\Apps\Zen\zen.exe", up) && !helper(r"C:\Apps\Steam2\a.exe", up), "a link in another program");
+    assert!(!helper(r"C:\Windows\notepad.exe", r"C:\Windows\explorer.exe") && !helper(r"C:\Windows\System32\a.exe", r"C:\Windows\System32\cmd.exe") && !helper(up, "steam.exe"));
 }

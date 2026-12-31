@@ -21,16 +21,46 @@ pub fn terminal(exe: &str) -> bool {
         ["windowsterminal.exe", "wezterm-gui.exe", "alacritty.exe", "mintty.exe", "putty.exe", "kitty.exe", "rio.exe", "tabby.exe", "hyper.exe", "warp.exe", "conemu64.exe", "conemu.exe"];
     host(exe) || one_of(exe, &ALL)
 }
-/// Windows itself in the list of processes. A program may have such a name, but then it has a path.
+/// Windows itself in the list of processes: what is no program at all, and the small ones that every sign-in has and nobody has
+/// opened. A program may have such a name, but then it lies elsewhere.
 pub fn system(exe: &str) -> bool {
-    ["System", "Registry", "Memory Compression", "MemCompression", "Secure System", "System Idle Process"].contains(&exe)
+    const NONE: [&str; 6] = ["System", "Registry", "Memory Compression", "MemCompression", "Secure System", "System Idle Process"];
+    const PARTS: [&str; 18] = [
+        "csrss.exe",
+        "smss.exe",
+        "wininit.exe",
+        "winlogon.exe",
+        "services.exe",
+        "lsass.exe",
+        "lsaiso.exe",
+        "fontdrvhost.exe",
+        "sihost.exe",
+        "dllhost.exe",
+        "taskhostw.exe",
+        "wmiprvse.exe",
+        "ctfmon.exe",
+        "wudfhost.exe",
+        "dashost.exe",
+        "backgroundtaskhost.exe",
+        "applicationframehost.exe",
+        "useroobebroker.exe",
+    ];
+    NONE.contains(&exe) || one_of(exe, &PARTS) && (!exe.contains('\\') || exe.to_lowercase().contains(r":\windows\"))
 }
 /// What to call a program that Windows does not tell the path of, or that has another name than people know it by.
 pub fn known(exe: &str) -> Option<&'static str> {
     match file(exe).to_lowercase().as_str() {
         "msmpeng.exe" => Some("Microsoft Defender"),
         "dwm.exe" => Some("Desktop Window Manager"),
-        "searchindexer.exe" => Some("Windows Search"),
+        "searchhost.exe" => Some("Windows Search"),
+        "searchindexer.exe" => Some("Search index"),
+        "svchost.exe" => Some("Windows services"),
+        "audiodg.exe" => Some("Windows audio"),
+        "startmenuexperiencehost.exe" => Some("Start menu"),
+        "shellexperiencehost.exe" => Some("Notifications and calendar"),
+        "textinputhost.exe" => Some("Touch keyboard and emoji"),
+        "runtimebroker.exe" => Some("App permissions"),
+        "widgets.exe" => Some("Widgets"),
         "vmmemwsl" => Some("Windows Subsystem for Linux"),
         "t3.exe" => Some(T3),
         _ if t3_app(exe) => Some(T3),
@@ -163,6 +193,7 @@ pub struct Part {
     pub memory: u64,
     pub cpu: f32,
     pub gpu: f32,
+    pub gone: bool,
 }
 /// Which part of T3 Code a process is, from the way up to its server.
 fn of_server(way: &[&Sample]) -> Label {
@@ -192,7 +223,7 @@ pub fn parts(samples: &[Sample], windows: &HashSet<u32>, exe: &str, by: By, mut 
             (a, b) => a == b,
         };
         let i = all.iter().position(|p| same(&p.0.label)).unwrap_or_else(|| {
-            all.push((Part { label: label.clone(), count: 0, memory: 0, cpu: 0.0, gpu: 0.0 }, vec![]));
+            all.push((Part { label: label.clone(), count: 0, memory: 0, cpu: 0.0, gpu: 0.0, gone: false }, vec![]));
             all.len() - 1
         });
         let (p, ids) = &mut all[i];
@@ -221,20 +252,55 @@ pub fn load(all: f32, programs: f32) -> [u32; 3] {
 }
 
 /// Leaves everything where it is: what was there keeps its order, what is new comes last.
-pub fn in_places<T, K: PartialEq>(old: &[T], mut new: Vec<T>, key: impl Fn(&T) -> K) -> Vec<T> {
+fn in_places<T, K: PartialEq>(old: &[T], mut new: Vec<T>, key: impl Fn(&T) -> K) -> Vec<T> {
     let place = |k: K| old.iter().position(|o| key(o) == k).unwrap_or(usize::MAX);
     new.sort_by_key(|n| place(key(n)));
     new
 }
-/// The same for rows and for what is in them.
-pub fn keep(old: &[Process], new: Vec<Process>) -> Vec<Process> {
-    let mut new = in_places(old, new, |p| p.exe.to_lowercase());
-    for p in &mut new {
-        if let Some(o) = old.iter().find(|o| o.exe.eq_ignore_ascii_case(&p.exe)) {
-            p.parts = in_places(&o.parts, std::mem::take(&mut p.parts), |x| x.label.clone());
+fn in_all_places<T: Clone, K: PartialEq>(old: &[T], new: Vec<T>, key: impl Fn(&T) -> K, gone: impl Fn(&mut T)) -> Vec<T> {
+    let mut new = in_places(old, new, &key);
+    for (i, o) in old.iter().enumerate() {
+        if new.get(i).is_none_or(|n| key(n) != key(o)) {
+            let mut o = o.clone();
+            gone(&mut o);
+            new.insert(i, o);
         }
     }
     new
+}
+/// The lines of an open row or below the list, while somebody points at them: one more would push the others away.
+fn lines<T: Clone, K: PartialEq>(old: &[T], new: Vec<T>, key: impl Fn(&T) -> K, gone: impl Fn(&mut T)) -> Vec<T> {
+    let mut all = in_all_places(old, new, key, gone);
+    all.truncate(old.len());
+    all
+}
+/// The same for rows and for what is in them. `points`: somebody is on one of them, so none may go away.
+pub fn keep(old: &[Process], mut new: Vec<Process>, points: bool) -> Vec<Process> {
+    for p in &mut new {
+        if let Some(o) = old.iter().find(|o| o.exe.eq_ignore_ascii_case(&p.exe)) {
+            let now = std::mem::take(&mut p.parts);
+            // A row that was just opened has none yet.
+            p.parts = if points && !o.parts.is_empty() { lines(&o.parts, now, |x| x.label.clone(), |x| x.gone = true) } else { in_places(&o.parts, now, |x| x.label.clone()) };
+        }
+    }
+    let key = |p: &Process| p.exe.to_lowercase();
+    if points {
+        in_all_places(old, new, key, |p| p.gone = true)
+    } else {
+        in_places(old, new, key)
+    }
+}
+pub fn keep_aside(old: &[Aside], new: Vec<Aside>, points: bool) -> Vec<Aside> {
+    let key = |a: &Aside| a.exe().to_lowercase();
+    if points {
+        lines(old, new, key, |_| ())
+    } else {
+        in_places(old, new, key)
+    }
+}
+pub fn let_go(all: &mut Vec<Process>) {
+    all.retain(|p| !p.gone);
+    all.iter_mut().for_each(|p| p.parts.retain(|x| !x.gone));
 }
 /// How many rows fit, and how many of those below them. The ones below go first, all at once.
 pub fn fit(rows: &[f32], below: &[f32], head: f32, room: f32) -> (usize, usize) {
@@ -320,7 +386,7 @@ pub struct Look<'a> {
 }
 impl Look<'_> {
     fn in_sight(&self) -> bool {
-        !self.may || self.front || self.plays || self.p.elevated
+        self.p.gone || !self.may || self.front || self.plays || self.p.elevated
     }
 }
 /// One of the lines below the list.
@@ -356,6 +422,72 @@ pub fn busy<'a>(all: impl Iterator<Item = Look<'a>>) -> Vec<Aside> {
     v.into_iter().take(ASIDE).map(|(a, exe)| Aside::Busy(exe, a)).collect()
 }
 
+/// The windows of a program that may be closed now, with the process behind each. The list they come from may be old: a number
+/// that belongs to another process by now, or to another window, is none of its. `owner`: whose window it is now, 0 if nobody knows.
+pub fn still_theirs(all: &[Instance], windows: impl Iterator<Item = (isize, u32)>, owner: impl Fn(isize) -> u32, started: impl Fn(u32) -> Option<u64>) -> Vec<(isize, Instance)> {
+    let one = |(window, pid): (isize, u32)| {
+        let i = *all.iter().find(|i| i.pid == pid)?;
+        ([0, pid].contains(&owner(window)) && started(pid) == Some(i.started)).then_some((window, i))
+    };
+    windows.filter_map(one).collect()
+}
+
+/// Whether a program is only the helper of the one that started it, which has to start it again itself.
+pub fn helper(exe: &str, parent: &str) -> bool {
+    let folder = |e: &str| e.to_lowercase().rsplit_once('\\').map(|f| f.0.to_string() + "\\");
+    let (Some(own), Some(up)) = (folder(exe), folder(parent)) else { return false };
+    !crate::stats::launcher(parent) && !host(parent) && !terminal(parent) && (own.starts_with(&up) || up.starts_with(&own))
+}
+/// What comes after the program in its command line, ready to be put behind it again, without what only starts it out of sight.
+/// `None`: it cannot be told where the program ends. There may be keys in it, so nothing of it is left behind in memory.
+pub fn arguments(line: &[u16], exe: &str) -> Option<Vec<u16>> {
+    const HIDDEN: [&str; 8] = ["silent", "start-minimized", "os-autostart", "hidden", "minimized", "background", "autostart", "tray"];
+    let letter = |c: char| c as u16;
+    let space = |c: &u16| *c == letter(' ') || *c == letter('\t');
+    let same = |a: &[u16], b: &str| {
+        let low = |c: u16| if c < 128 { (c as u8).to_ascii_lowercase() as u16 } else { c };
+        a.iter().map(|c| low(*c)).eq(b.encode_utf16().map(low))
+    };
+    let long = exe.encode_utf16().count();
+    let end = if line.first() == Some(&letter('"')) {
+        line[1..].iter().position(|c| *c == letter('"'))? + 2
+    } else if line.len() >= long && same(&line[..long], exe) && line.get(long).is_none_or(space) {
+        long
+    } else {
+        let end = line.iter().position(space).unwrap_or(line.len());
+        // A path with a space and no quotes would leave half of itself among the words.
+        let from = line[..end].iter().rposition(|c| *c == letter('\\')).map_or(0, |i| i + 1);
+        let named = file(exe);
+        if !same(&line[from..end], named) && !same(&line[from..end], named.rsplit_once('.').map_or(named, |n| n.0)) {
+            return None;
+        }
+        end
+    };
+    // One space for each word at most, so it never has to move to a larger place.
+    let mut out = Vec::with_capacity(line.len() + 1);
+    let mut at = end;
+    while at < line.len() {
+        if space(&line[at]) {
+            at += 1;
+            continue;
+        }
+        let (from, mut quoted, mut slashes) = (at, false, 0);
+        while at < line.len() && (quoted || !space(&line[at])) {
+            quoted ^= line[at] == letter('"') && slashes % 2 == 0;
+            slashes = if line[at] == letter('\\') { slashes + 1 } else { 0 };
+            at += 1;
+        }
+        let word = &line[from..at];
+        let bare = if word.len() > 1 && word[0] == letter('"') && word.ends_with(&[letter('"')]) { &word[1..word.len() - 1] } else { word };
+        let name = ["--", "-", "/"].iter().find_map(|m| m.encode_utf16().eq(bare.iter().take(m.len()).copied()).then(|| &bare[m.len()..]));
+        if !name.is_some_and(|n| HIDDEN.iter().any(|h| same(n, h))) {
+            out.push(letter(' '));
+            out.extend_from_slice(word);
+        }
+    }
+    Some(out)
+}
+
 /// How long something is held until it counts.
 pub const HOLD: Duration = Duration::from_millis(800);
 /// Something that only happens after it was held long enough.
@@ -379,17 +511,22 @@ impl<T> Hold<T> {
     }
 }
 
-/// Which processes were told to take their time, and how important each was before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Was {
+    pub priority: u32,
+    /// What was decided about its speed, and how; `None` where Windows does not tell.
+    pub eco: Option<(u32, u32)>,
+}
 #[derive(Default)]
-pub struct Slowed(HashMap<Instance, u32>);
+pub struct Slowed(HashMap<Instance, Was>);
 impl Slowed {
     /// The one Windows gives those that only work when nobody else wants to.
     pub const IDLE: u32 = 0x40;
     pub fn on(&self, p: &Process) -> bool {
         p.all.iter().any(|i| self.0.contains_key(i))
     }
-    /// `slow` does it and says how important that one was, or nothing if it could not. Returns whether it worked for any.
-    pub fn slow(&mut self, all: &[Instance], mut slow: impl FnMut(Instance) -> Option<u32>) -> bool {
+    /// `slow` does it and says how that one was, or nothing if it could not. Returns whether it worked for any.
+    pub fn slow(&mut self, all: &[Instance], mut slow: impl FnMut(Instance) -> Option<Was>) -> bool {
         // One that a slow process has started was slow from the beginning.
         let usual = all.iter().find_map(|i| self.0.get(i)).copied();
         for i in all {
@@ -397,12 +534,12 @@ impl Slowed {
                 continue;
             }
             if let Some(was) = slow(*i) {
-                self.0.insert(*i, usual.filter(|_| was == Self::IDLE).unwrap_or(was));
+                self.0.insert(*i, usual.filter(|_| was.priority == Self::IDLE).unwrap_or(was));
             }
         }
         all.iter().any(|i| self.0.contains_key(i))
     }
-    pub fn back(&mut self, all: &[Instance], mut back: impl FnMut(Instance, u32)) {
+    pub fn back(&mut self, all: &[Instance], mut back: impl FnMut(Instance, Was)) {
         for i in all {
             if let Some(was) = self.0.remove(i) {
                 back(*i, was);

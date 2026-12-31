@@ -12,7 +12,7 @@ fn all(from: u32, n: u32) -> Vec<Instance> {
     (from..from + n).map(|pid| Instance { pid, started: 1 }).collect()
 }
 fn part(label: Label, count: usize, mb: u64, cpu: f32) -> Part {
-    Part { label, count, memory: mb * MB, cpu, gpu: 0.0 }
+    Part { label, count, memory: mb * MB, cpu, gpu: 0.0, gone: false }
 }
 pub fn demo(st: &mut State) {
     let one = |from: u32, exe: &str, n, mb: u64, cpu: f32| Process { exe: exe.into(), cpu, gpu: cpu * 2.0, memory: mb * MB, all: all(from, n), window: true, ..Default::default() };

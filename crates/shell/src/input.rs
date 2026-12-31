@@ -190,6 +190,9 @@ impl App {
         let pos = (sx, sy);
         self.last = pos;
         self.holds_still(n);
+        if self.st.programs.from.is_some() {
+            self.over_program();
+        }
         if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
             self.hover = None;
@@ -2564,7 +2567,7 @@ fn clicked_again(from: (i32, i32), at: (i32, i32), since: Duration, empty: bool)
     !pointer_moved(&mut Some(from), at) && (empty || since < Duration::from_millis(500))
 }
 
-fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
+pub fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     match *origin {
         Some(start) if (at.0 - start.0).abs().max((at.1 - start.1).abs()) <= 4 => false,
         Some(_) => {

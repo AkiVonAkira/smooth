@@ -229,7 +229,7 @@ pub fn list(ui: &mut Ui, mut a: Rect, by: By) {
     a.cut_top(GAP);
     let mut h = a.cut_top(HEAD).inset(0.0, 3.0);
     if by == By::Memory {
-        let sum = below(st).map(|(p, _)| p.back()).sum();
+        let sum = below(st).filter(|(p, _)| !p.gone).map(|(p, _)| p.back()).sum();
         let all = format!("{} · {}", tr("Close all"), bytes(sum));
         let wide = ui.p.measure(&all, 12.5, 600) + 2.0;
         let r = h.cut_right(wide);
@@ -244,6 +244,11 @@ pub fn list(ui: &mut Ui, mut a: Rect, by: By) {
     }
 }
 fn picture(ui: &Ui, p: &Process, r: Rect) {
+    if p.gone {
+        if let Some(b) = ui.st.app_icon(&p.exe) {
+            return ui.p.image_fit(&b, r, 0.35);
+        }
+    }
     match known(&p.exe) {
         // Nobody may read where the virus scanner is, so there is no picture either.
         Some(n) if !p.exe.contains('\\') && n.contains("Defender") => ui.p.icon(g::SHIELD, r, 20.0, ui.c.accent),
@@ -263,6 +268,7 @@ fn row(ui: &mut Ui, whole: Rect, p: &Process, by: By, why: Option<&Aside>) {
         ui.plate(all, 11.0, c.card);
     }
     let name = name(st, &p.exe);
+    let ink = if p.gone { c.faint } else { c.text };
     let says = match why {
         // On average, for that is why it is here.
         Some(Aside::Busy(_, average)) => share(*average),
@@ -274,27 +280,29 @@ fn row(ui: &mut Ui, whole: Rect, p: &Process, by: By, why: Option<&Aside>) {
         _ if p.count() > 1 => p.count().to_string(),
         _ => String::new(),
     };
-    let s = ui.spot(all, &name, 11.0, Act::Programs(Do::Row(p.exe.clone(), below)));
+    let s = ui.spot(rect(all.x, all.y, all.w, whole.h), &name, 11.0, Act::Programs(Do::Row(p.exe.clone(), below)));
     s.detail = if more.is_empty() { says.clone() } else { format!("{more}, {says}") };
-    s.alt = super::menu::program(p).unwrap_or(Act::None);
+    s.alt = super::menu::program(p).filter(|_| !p.gone).unwrap_or(Act::None);
     picture(ui, p, r.cut_left(26.0).center(24.0, 24.0));
     r.cut_left(10.0);
     if closes(p) {
         // Always there for the keyboard and for screen readers, and to be seen once somebody is on the row.
         let x = rect(r.right() - 25.0, r.cy() - 14.0, 28.0, 28.0);
-        if over {
+        if over && !p.gone {
             ui.p.fill(x, ui.shape(x, 8.0), c.bad);
             ui.p.icon(g::CLOSE, x, 12.0, if c.edge.is_some() { c.solid.alpha(1.0) } else { Color::WHITE });
         }
-        ui.spot(x, &tr("Close {}").replace("{}", &name), 8.0, Act::Programs(Do::Close(p.clone(), Some(below))));
+        // Of one that has ended there is nothing to close, but the places below it keep their numbers.
+        let act = if p.gone { Do::Row(p.exe.clone(), below) } else { Do::Close(p.clone(), Some(below)) };
+        ui.spot(x, &tr("Close {}").replace("{}", &name), 8.0, Act::Programs(act));
     }
     let v = r.cut_right(74.0);
-    if !over || !closes(p) {
-        ui.right(&says, v, 12.5, 600, c.text);
+    if !over || p.gone || !closes(p) {
+        ui.right(&says, v, 12.5, 600, ink);
     }
     let extra = if more.is_empty() { 0.0 } else { ui.p.measure(&more, 11.5, 400) + 2.0 };
     let wide = (ui.p.measure(&name, 13.0, 400) + 2.0).min((r.w - extra - 8.0).max(0.0));
-    ui.text(&name, r.cut_left(wide), 13.0, 400, c.text);
+    ui.text(&name, r.cut_left(wide), 13.0, 400, ink);
     r.cut_left(8.0);
     ui.text(&more, r, 11.5, 400, c.faint);
     if rest.h > 0.0 {
@@ -306,11 +314,12 @@ fn parts(ui: &mut Ui, mut a: Rect, p: &Process, by: By) {
     let c = ui.c;
     for x in p.parts.iter().take(PARTS) {
         let mut r = a.cut_top(LINE);
-        ui.right(&amount(by, x.memory, x.cpu, x.gpu), r.cut_right(74.0), 12.5, 400, c.dim);
+        let ink = if x.gone || p.gone { c.faint } else { c.dim };
+        ui.right(&amount(by, x.memory, x.cpu, x.gpu), r.cut_right(74.0), 12.5, 400, ink);
         let name = label(ui.st, x);
         let n = if x.count > 1 { x.count.to_string() } else { String::new() };
         let wide = (ui.p.measure(&name, 12.5, 400) + 2.0).min(r.w - 24.0);
-        ui.text(&name, r.cut_left(wide), 12.5, 400, c.dim);
+        ui.text(&name, r.cut_left(wide), 12.5, 400, ink);
         r.cut_left(8.0);
         ui.text(&n, r, 11.5, 400, c.faint);
     }

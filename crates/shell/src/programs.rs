@@ -9,9 +9,10 @@ use crate::ui::Spot;
 use crate::views::topic;
 use smooth_core::i18n::tr;
 use smooth_core::programs::{self, Aside, Hold, Look, Slowed, Used, Work, HOLD};
+use smooth_core::stats::Instance;
 use smooth_core::tasks::media_owner;
 use smooth_platform::stats::{self, By, Process};
-use smooth_platform::{programs as os, util, wins};
+use smooth_platform::{again, programs as os, util, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -31,10 +32,15 @@ pub enum Do {
     End(Process),
     GiveBack,
 }
+pub enum Ended {
+    No,
+    Yes,
+    StartedAgain,
+}
 /// News from threads.
 pub enum Told {
-    /// Whether the program that is to start again has ended, the app it belongs to and what it is called.
-    Closed(bool, String, String),
+    /// What came of the program that is to start again, the app it belongs to and what it is called.
+    Closed(Ended, String, String),
     /// The memory may look different now.
     Changed,
 }
@@ -43,6 +49,7 @@ pub struct Programs {
     /// The path of the program whose row is open, and of the one that is pointed at or has the keyboard. `true`: below the list.
     pub open: Option<String>,
     pub over: Option<(String, bool)>,
+    pub from: Option<(i32, i32)>,
     /// The lines below the list.
     pub aside: Vec<Aside>,
     /// What all of them take of the processor, once that is known.
@@ -64,6 +71,7 @@ impl Default for Programs {
         Programs {
             open: None,
             over: None,
+            from: None,
             aside: vec![],
             load: None,
             by: By::Memory,
@@ -115,6 +123,10 @@ impl Programs {
 pub fn closes(p: &Process) -> bool {
     p.window && !p.elevated
 }
+/// Its windows and whose each is, as it is at this moment. The list or a menu may be old.
+fn windows_now(st: &State, p: &Process) -> Vec<(isize, Instance)> {
+    programs::still_theirs(&p.all, st.wins.iter().map(|w| (w.hwnd, w.pid)), wins::process, os::started)
+}
 fn windows_of<'a>(st: &'a State, p: &'a Process) -> impl Iterator<Item = &'a wins::Win> {
     st.wins.iter().filter(|w| p.all.iter().any(|i| i.pid == w.pid))
 }
@@ -141,6 +153,7 @@ fn looks<'a>(st: &'a State) -> impl Iterator<Item = Look<'a>> {
 }
 /// A new list has come.
 pub fn listed(st: &mut State, now: Vec<Process>, by: By) {
+    let points = st.programs.over.is_some();
     // What somebody aims at stays where it is.
     let aims = !st.programs.unsure() && st.programs.looks > 0 && (st.programs.over.is_some() || st.programs.open.is_some());
     st.programs.by = by;
@@ -150,12 +163,18 @@ pub fn listed(st: &mut State, now: Vec<Process>, by: By) {
     }
     let at = st.programs.began.elapsed().as_secs_f64();
     st.programs.work.look(now.iter().map(|p| (p.exe.as_str(), p.cpu)), at);
-    st.top = if aims { programs::keep(&st.top, now) } else { now };
+    st.top = if aims { programs::keep(&st.top, now, points) } else { now };
+    if by == By::Gpu {
+        // One that asks nothing of the card now is not in the list either.
+        for p in st.top.iter_mut().filter(|p| p.gone && !os::ended(&p.all, Duration::ZERO)) {
+            (p.gone, p.gpu) = (false, 0.0);
+        }
+    }
     if !st.top.iter().any(|p| st.programs.opened(&p.exe)) {
         st.programs.open = None;
     }
     // What a slow program has started since then is slow, too.
-    for p in &st.top {
+    for p in st.top.iter().filter(|p| !p.gone) {
         if st.programs.slowed.on(p) {
             st.programs.slowed.slow(&p.all, os::slow);
         }
@@ -166,7 +185,13 @@ pub fn listed(st: &mut State, now: Vec<Process>, by: By) {
         By::Cpu => programs::busy(looks(st)),
         _ => vec![],
     };
-    st.programs.aside = if aims { programs::in_places(&st.programs.aside, aside, |a| a.exe().to_lowercase()) } else { aside };
+    st.programs.aside = if aims { programs::keep_aside(&st.programs.aside, aside, points) } else { aside };
+}
+fn left(st: &mut State) {
+    programs::let_go(&mut st.top);
+    if !st.top.iter().any(|p| st.programs.opened(&p.exe)) {
+        st.programs.open = None;
+    }
 }
 /// Ask what the programs in sight are called, if nobody knows.
 pub fn describe(st: &mut State, link: &Link) {
@@ -179,7 +204,7 @@ pub fn describe(st: &mut State, link: &Link) {
 /// What people call it.
 pub fn name(st: &State, exe: &str) -> String {
     match programs::known(exe) {
-        Some(n) => n.into(),
+        Some(n) => tr(n).into(),
         None => st.app_name(&st.app_of(exe.into())),
     }
 }
@@ -202,7 +227,10 @@ fn holds(spot: &Spot) -> Option<&Process> {
 impl App {
     /// The row under the pointer or with the keyboard shows an x.
     pub fn over_program(&mut self) {
-        let places = [self.hover.and_then(|(w, s, p)| Some((w, s, p?))), self.focus];
+        let at = self.pointer();
+        // It still is where it clicked, and somebody who only looks wants to see the list move.
+        let points = crate::input::pointer_moved(&mut self.st.programs.from, at);
+        let places = [self.hover.filter(|_| points).and_then(|(w, s, p)| Some((w, s, p?))), self.focus];
         let over = places.into_iter().flatten().find_map(|(w, slot, p)| {
             let n = self.screens.iter().position(|s| s.input == w)?;
             match &self.screens[n].spot(slot, p)?.0.act {
@@ -213,17 +241,20 @@ impl App {
         });
         if over != self.st.programs.over {
             self.st.programs.over = over;
+            if self.st.programs.over.is_none() {
+                left(&mut self.st);
+            }
             self.dirty |= topic::MEMORY;
         }
     }
     fn close_program(&mut self, p: &Process) {
-        let windows: Vec<isize> = windows_of(&self.st, p).map(|w| w.hwnd).collect();
-        windows.into_iter().for_each(wins::close);
+        windows_now(&self.st, p).into_iter().for_each(|w| wins::close(w.0));
         self.after(Tick::Windows, 200);
         self.after(Tick::Stats, 400);
     }
     pub fn program(&mut self, what: Do) {
         match what {
+            Do::Row(exe, _) if self.st.top.iter().any(|p| p.gone && p.exe == exe) => {}
             Do::Row(exe, _) => {
                 self.st.programs.open = Some(exe).filter(|e| !self.st.programs.opened(e));
                 self.dirty |= topic::MEMORY;
@@ -232,21 +263,31 @@ impl App {
             }
             Do::Close(p, _) => self.close_program(&p),
             Do::CloseIdle => {
-                let idle: Vec<Process> = crate::views::programs::below(&self.st).map(|(p, _)| p.clone()).collect();
+                let idle: Vec<Process> = crate::views::programs::below(&self.st).filter(|(p, _)| !p.gone).map(|(p, _)| p.clone()).collect();
                 idle.iter().for_each(|p| self.close_program(p));
             }
             Do::Restart(p) => {
-                let pids: Vec<u32> = windows_of(&self.st, &p).map(|w| w.pid).collect();
-                let main: Vec<_> = p.all.iter().filter(|i| pids.contains(&i.pid)).copied().collect();
+                let mut main: Vec<Instance> = windows_now(&self.st, &p).into_iter().map(|w| w.1).collect();
+                main.sort_by_key(|i| (i.started, i.pid));
+                main.dedup();
                 let (id, name) = (app(&self.st, &p), name(&self.st, &p.exe));
                 if main.is_empty() {
                     return;
                 }
+                if !again::allowed(&main) {
+                    return self.say(tr("Windows did not allow it"), &name);
+                }
+                let ways = again::read(&main);
                 self.close_program(&p);
                 let link = self.link.clone();
                 util::thread("restart", move || {
-                    let gone = os::ended(&main, Duration::from_secs(15));
-                    link.send(Msg::Program(Told::Closed(gone, id, name)));
+                    let ended = match os::ended(&main, Duration::from_secs(15)) {
+                        false => Ended::No,
+                        // Each of them, for two profiles of a browser may be two programs.
+                        true if ways.is_some_and(|w| w.into_iter().map(again::Again::start).fold(false, |a, b| a | b)) => Ended::StartedAgain,
+                        true => Ended::Yes,
+                    };
+                    link.send(Msg::Program(Told::Closed(ended, id, name)));
                 });
             }
             Do::Slow(p) => {
@@ -270,8 +311,13 @@ impl App {
     }
     pub fn program_told(&mut self, told: Told) {
         match told {
-            Told::Closed(true, id, _) => self.act(Act::Launch(id), self.keyboard()),
-            Told::Closed(false, _, name) => self.say(&tr("{} is still open").replace("{}", &name), tr("It may be asking whether to save something")),
+            Told::Closed(Ended::Yes, id, _) => self.act(Act::Launch(id), self.keyboard()),
+            Told::Closed(Ended::StartedAgain, id, _) => {
+                self.expect();
+                self.close(false);
+                self.starts(&id);
+            }
+            Told::Closed(Ended::No, _, name) => self.say(&tr("{} is still open").replace("{}", &name), tr("It may be asking whether to save something")),
             Told::Changed if self.waiting(Tick::Stats) => self.later(Tick::Stats, 0),
             Told::Changed => {}
         }
