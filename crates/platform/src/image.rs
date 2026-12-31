@@ -145,7 +145,7 @@ pub fn load_lit(path: &str, max: u32) -> Result<Pixels> {
 /// Frames that hold only what changed are see-through elsewhere, so they do not count.
 fn lit(p: &Pixels) -> bool {
     let n = p.bgra.len() / 4;
-    let (light, solid) = p.bgra.chunks_exact(4).fold((0, 0), |(l, s), c| (l + c[0].max(c[1]).max(c[2]) as usize, s + (c[3] > 250) as usize));
+    let (light, solid) = p.bgra.as_chunks::<4>().0.iter().fold((0, 0), |(l, s), c| (l + c[0].max(c[1]).max(c[2]) as usize, s + (c[3] > 250) as usize));
     light > n * 24 && solid * 10 > n * 9
 }
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
