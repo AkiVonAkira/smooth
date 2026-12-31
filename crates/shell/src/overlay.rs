@@ -53,6 +53,8 @@ pub struct Cargo {
     /// The pointer, on the desktop, and where on the picture it holds it, in units of the interface.
     pub at: (i32, i32),
     pub grip: (f32, f32),
+    /// How wide its picture was in the panel.
+    pub wide: f32,
     /// The part of the desktop where letting go puts it back.
     pub home: Rect,
     /// Where it goes when it is let go now, if anywhere.
@@ -864,7 +866,7 @@ impl Overlay {
     /// The picture of a carried window, if any of it is on this screen.
     fn carried(&self, c: &Cargo) -> Option<Rect> {
         let (x, y) = self.point(c.at.0 - self.m.x, c.at.1 - self.m.y);
-        let (w, h) = views::widgets::PREVIEW;
+        let (w, h) = (c.wide, views::widgets::PREVIEW.1);
         let r = rect(x - c.grip.0, y - c.grip.1, w, h);
         (r.right() > 0.0 && r.x < self.ctx.w && r.bottom() > 0.0 && r.y < self.ctx.h).then_some(r)
     }

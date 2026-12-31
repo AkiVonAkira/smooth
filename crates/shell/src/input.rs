@@ -263,7 +263,7 @@ impl App {
                         // An earlier press does not count.
                         util::pressed(VK_ESCAPE);
                         self.grab = Grab::Window;
-                        self.shown.cargo = Some(Cargo { win, at: self.last, grip: (px - r.x, py - r.y), home, to: None });
+                        self.shown.cargo = Some(Cargo { win, at: self.last, grip: (px - r.x, py - r.y), wide: r.w, home, to: None });
                         self.haul();
                     }
                     _ => {}

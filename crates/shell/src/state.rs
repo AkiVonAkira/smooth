@@ -621,6 +621,7 @@ pub struct State {
     pub wins: Vec<os::wins::Win>,
     /// Those of them on other virtual desktops, if Windows is set to show them in Alt+Tab only and not on the bar.
     pub away: Vec<isize>,
+    pub shapes: crate::views::previews_wide::Shapes,
     /// Window → app id.
     pub owner: HashMap<isize, String>,
     /// Apps with windows that ask to be left out, and why. Those that are shown all the same are among them.
@@ -855,6 +856,7 @@ impl State {
             user_picture: None,
             apps: vec![],
             wins: vec![],
+            shapes: Default::default(),
             away: vec![],
             owner: Default::default(),
             left_out: vec![],

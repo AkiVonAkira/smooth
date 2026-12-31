@@ -35,7 +35,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let most = abreast(st, ctx);
             let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
-            (n.min(most) as f32 * 236.0 + 20.0, (n.div_ceil(most) as f32 * 176.0 + 20.0 + keys).min(max))
+            (super::previews_wide::across(st, ctx, id, most) + 20.0, (n.div_ceil(most) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
@@ -706,8 +706,9 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let most = abreast(st, ui.ctx);
     let rows = list.len().div_ceil(most).max(1);
     let step = ((area.h - 20.0) / rows as f32).min(176.0);
+    let cards = super::previews_wide::cards(st, ui.ctx, &list, most);
     for (n, w) in list.iter().enumerate() {
-        let r = rect(13.0 + (n % most) as f32 * 236.0, 13.0 + (n / most) as f32 * step, PREVIEW.0, step - 6.0);
+        let r = rect(13.0 + cards[n].0, 13.0 + (n / most) as f32 * step, cards[n].1, step - 6.0);
         let on = w.hwnd == st.active;
         if on {
             ui.chosen(r, 15.0, 0.18);
