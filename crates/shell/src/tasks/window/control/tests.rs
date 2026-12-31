@@ -112,6 +112,23 @@ fn arrows_point_the_other_way_from_right_to_left() {
 }
 
 #[test]
+fn the_question_counts_only_what_may_be_ended() {
+    let (mut c, mut m) = (Control::default(), model());
+    m.pick = Some(Pick::App("paint".into()));
+    let of = |m: &mut Model, may: usize| {
+        let paint = m.apps.iter_mut().find(|a| a.key == "paint").unwrap();
+        paint.procs.iter_mut().enumerate().for_each(|(i, p)| p.may_end = i < may);
+        paint.procs.clone()
+    };
+    let one = of(&mut m, 1)[..1].to_vec();
+    assert_eq!(keys(&mut c, &mut m, &[(VK_DELETE, NONE)]), []);
+    assert_eq!(m.ask.take(), Some(Ask::End(Pick::App("paint".into()), "paint".into(), one)));
+    // None: nothing to ask, and the answer says why.
+    let none = of(&mut m, 0);
+    assert_eq!(keys(&mut c, &mut m, &[(VK_DELETE, NONE)]), [Effect::End(none)]);
+    assert_eq!(m.ask, None);
+}
+#[test]
 fn ending_an_app_of_several_processes_asks_first() {
     let (mut c, mut m) = (Control::default(), model());
     m.pick = Some(Pick::App("paint".into()));

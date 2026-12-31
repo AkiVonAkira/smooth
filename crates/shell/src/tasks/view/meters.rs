@@ -212,7 +212,7 @@ fn numbers(m: &Model, k: Meter) -> Vec<(&'static str, String)> {
             out
         }
         Meter::Memory => {
-            vec![("In use", bytes(s.mem_used)), ("Available", bytes(s.mem_total.saturating_sub(s.mem_used))), (tr("File cache"), bytes(s.cache)), ("Installed", bytes(s.mem_total))]
+            vec![("In use", bytes(s.mem_used)), ("Available", bytes(s.mem_total.saturating_sub(s.mem_used))), ("Cached", bytes(s.cache)), ("Installed", bytes(s.mem_total))]
         }
         Meter::Disk(l) => match s.disks.iter().find(|d| d.letter == l) {
             Some(d) => vec![("Active time", percent(d.busy)), (tr("Free"), bytes(d.free)), ("Used", bytes(d.total.saturating_sub(d.free))), (tr("Size"), bytes(d.total))],

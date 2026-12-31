@@ -79,3 +79,10 @@ fn columns_line_up_and_the_least_important_go_first() {
     assert!(!shown(LEAST.0 - LEFT - PAD - 10.0).contains(&Column::Pid), "the number goes first");
     assert!(shown(LEAST.0 - LEFT - PAD - 10.0).contains(&Column::Cpu) && shown(LEAST.0).contains(&Column::Memory));
 }
+
+#[test]
+fn the_question_tells_what_stays_and_what_belongs_to_windows() {
+    assert_eq!(over::asks(13, 13, false), "All 13 of its processes end with it. What is not saved in them is lost.");
+    let services = over::asks(8, 69, true);
+    assert!(services.starts_with("8 of its 69 processes end.") && services.contains("belong to Windows"), "{services}");
+}

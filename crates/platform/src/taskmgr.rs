@@ -67,6 +67,15 @@ fn with_letter(path: &str) -> String {
     crate::stats::letters().into_iter().find_map(|(letter, _)| on(letter)).unwrap_or_else(|| path.to_string())
 }
 
+/// What was read from files and can be given away at once, in bytes. Windows' own task manager calls it "Cached".
+/// Windows tells it only together with the part of the cache that is in use.
+fn standby(in_use: u64) -> Option<u64> {
+    use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
+    let mut i = PERFORMANCE_INFORMATION { cb: size_of::<PERFORMANCE_INFORMATION>() as u32, ..Default::default() };
+    unsafe { GetPerformanceInfo(&mut i, i.cb) }.ok()?;
+    Some((i.SystemCache as u64 * i.PageSize as u64).saturating_sub(in_use))
+}
+
 /// Longer than that between two readings, and what was counted meanwhile is no longer the present.
 const GAP: Duration = Duration::from_secs(5);
 impl Reader {
@@ -74,7 +83,7 @@ impl Reader {
     pub fn read(&mut self, ask: &Ask) -> (Stats, Vec<App>) {
         let mut stats = self.sampler.sample(&Ask { gpu: true, ..ask.clone() });
         if let Some((free, cache)) = crate::programs::memory() {
-            (stats.mem_used, stats.cache) = (stats.mem_total.saturating_sub(free), cache);
+            (stats.mem_used, stats.cache) = (stats.mem_total.saturating_sub(free), standby(cache).unwrap_or(cache));
         }
         // The busiest comes first otherwise, and the graphs would change places.
         stats.gpus.sort_by_key(|g| g.id);

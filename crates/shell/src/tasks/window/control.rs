@@ -156,8 +156,9 @@ impl Control {
                 m.menu = None;
                 let all = procs(m, &p);
                 if let Pick::App(key) = &p {
-                    if let Some(a) = m.apps.iter().find(|a| a.key == *key).filter(|_| all.len() > 1) {
-                        m.ask = Some(Ask::End(p.clone(), a.name.clone(), all));
+                    let may: Vec<Proc> = all.iter().filter(|p| p.may_end).cloned().collect();
+                    if let Some(a) = m.apps.iter().find(|a| a.key == *key).filter(|_| all.len() > 1 && !may.is_empty()) {
+                        m.ask = Some(Ask::End(p.clone(), a.name.clone(), may));
                         return None;
                     }
                 }

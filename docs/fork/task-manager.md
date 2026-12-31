@@ -6,9 +6,9 @@
 - **Who opens it.** `Tools::tasks` in `core/src/config.rs` decides for every button, menu and search. A program chosen under Settings, General, Programs goes first, then ours, unless `tools.smooth_tasks` is off. The "…" menu of the window has the one of Windows.
 - **Ctrl+Shift+Esc** stays with Windows until `keys.tasks` is on. Our key hook takes it only while the bar runs, so without the bar Windows' own one comes.
 - **Rights.** When Smooth runs as administrator, Explorer starts the window without those rights. If that fails, Windows' own one opens.
-- **The numbers.** CPU is the part of the whole processor, by time. Memory is the private working set. I/O is everything a process reads and writes, files or not. A new process, or a pause of more than five seconds, begins at 0. `the_numbers_are_those_windows_has` in `platform/src/taskmgr.rs` prints ours beside the performance counters of Windows.
+- **The numbers.** CPU is the part of the whole processor, by time. Memory is the private working set. "Cached" is the standby list; Windows adds the few modified pages. I/O is everything a process reads and writes, files or not. A new process, or a pause of more than five seconds, begins at 0. `the_numbers_are_those_windows_has` in `platform/src/taskmgr.rs` prints ours beside the performance counters of Windows.
 - **Order.** Rows keep their place while the pointer moves over the list or a menu is open.
-- **Ending.** Only the very process that was in the list, never one Windows stops without, and never the desktop. An app with several processes is asked about first.
+- **Ending.** Only the very process that was in the list, never one Windows stops without, and never the desktop. An app with several processes is asked about first, and the question counts only those that may be ended. T3 Code's server and its agents are an entry of their own, so ending the app leaves them running.
 - **Updates and removal** close the window first, because Windows keeps the file of whatever is running.
 - **Pictures.** `smooth --render tasks out.png`, and `tasks-performance`, `tasks-startup`, `tasks-menu`, `tasks-ask`, `tasks-search`, `tasks-least`, `tasks-gpu`, `tasks-nothing`, `tasks-wait`. All of it is made up.
 

@@ -161,6 +161,13 @@ fn menu(v: &mut V, menu: &Menu) {
     }
 }
 
+/// What ending `n` of the `all` processes of an app does.
+pub(super) fn asks(n: usize, all: usize, windows: bool) -> String {
+    let what = if n < all { "{} of its {all} processes end. The others cannot be ended from here." } else { "All {} of its processes end with it." };
+    let then = if windows { "They belong to Windows: parts of it may stop working until you restart." } else { "What is not saved in them is lost." };
+    format!("{} {then}", what.replace("{}", &n.to_string()).replace("{all}", &all.to_string()))
+}
+
 fn ask(v: &mut V, pick: &Pick, name: &str, n: usize) {
     let c = v.c;
     let (w, h) = v.p.size;
@@ -170,7 +177,8 @@ fn ask(v: &mut V, pick: &Pick, name: &str, n: usize) {
     let cw = 400.0f32.min(w - 48.0);
     let inner = cw - 48.0;
     let title = "End {}?".replace("{}", name);
-    let body = "All {} of its processes end with it. What is not saved in them is lost.".replace("{}", &n.to_string());
+    let app = v.m.apps.iter().find(|a| matches!(pick, Pick::App(key) if a.key == *key));
+    let body = asks(n, app.map_or(n, |a| a.procs.len()), app.is_some_and(|a| a.group == Group::Windows));
     let th = v.p.height(&title, 17.0, 600, inner);
     let bh = v.p.height(&body, 13.0, 400, inner);
     let ch = 24.0 + th + 10.0 + bh + 24.0 + 32.0 + 24.0;
