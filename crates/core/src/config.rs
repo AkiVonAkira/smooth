@@ -501,6 +501,8 @@ pub struct Bar {
     /// How far the bar is from the edge of the screen, in units of the interface.
     pub distance: f32,
     pub backing: Backing,
+    /// How dark the wallpaper behind the bar gets while a window is maximised, from 0 to 1. Only without glass of its own there.
+    pub maximized_shade: f32,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -851,6 +853,10 @@ impl Profile {
 }
 
 impl Bar {
+    /// Is the wallpaper behind the bar darkened for a maximised window?
+    pub fn shades(&self) -> bool {
+        self.backing == Backing::Off && self.maximized_shade > 0.0
+    }
     pub const DISTANCE_MAX: f32 = 24.0;
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
@@ -1193,6 +1199,7 @@ impl Default for Bar {
             reserve_space: true,
             distance: 8.0,
             backing: Backing::Off,
+            maximized_shade: 0.0,
             icon_size: 26.0,
             magnify: true,
             growth: 1.4,
@@ -1492,6 +1499,7 @@ impl Config {
         if let Some(pins) = &mut self.bar.start_pins {
             pins.repair();
         }
+        self.bar.maximized_shade = if self.bar.maximized_shade.is_finite() { self.bar.maximized_shade.clamp(0.0, 1.0) } else { 0.0 };
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         for (part, fallback) in [(&mut self.look.shadows, 100.0), (&mut self.look.corners, 100.0), (&mut self.pill.cover_softness, 62.0)] {
             *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { fallback };
@@ -1990,5 +1998,13 @@ mod tests {
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn the_strip_behind_the_bar_is_dark_only_without_glass() {
+        let bar = |s: &str| Config::parse(&format!("[bar]\n{s}")).bar;
+        assert!(!bar("").shades());
+        assert_eq!(["0.5", "7", "-1", "nan"].map(|v| bar(&format!("maximized_shade = {v}")).maximized_shade), [0.5, 1.0, 0.0, 0.0]);
+        assert!(bar("maximized_shade = 0.5").shades());
+        assert!(!bar("maximized_shade = 0.5\nbacking = \"always\"").shades());
     }
 }

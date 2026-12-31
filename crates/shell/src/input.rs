@@ -1030,6 +1030,7 @@ impl App {
             }
             Slide::Shadows => self.set(|c| c.look.shadows = (v * 20.0).round() * 5.0),
             Slide::Corners => self.set(|c| c.look.corners = (v * 20.0).round() * 5.0),
+            Slide::MaximizedShade => self.set(|c| c.bar.maximized_shade = (v * 20.0).round() / 20.0),
             Slide::CoverSoftness => self.set(|c| c.pill.cover_softness = (v * 100.0).round()),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }

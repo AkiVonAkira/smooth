@@ -235,6 +235,7 @@ pub struct Overlay {
     band: Option<Glass>,
     /// A window fills this screen, up to the bar.
     pub filled: bool,
+    shade: Option<(SpriteVisual, f32)>,
     /// The thin line where a hidden bar is, and its colour.
     line: Option<(Frame, Color)>,
     /// The islands, and what opens above them.
@@ -331,6 +332,7 @@ impl Overlay {
             band: None,
             line: None,
             filled: false,
+            shade: None,
             bars,
             panels,
             touch,
@@ -551,6 +553,29 @@ impl Overlay {
         Ok(())
     }
 
+    fn darken(&mut self, st: &State, motion: Motion) -> Result<()> {
+        let to = if self.filled && st.cfg.bar.shades() && self.side == Side::Here { st.cfg.bar.maximized_shade } else { 0.0 };
+        if self.shade.is_none() {
+            if to == 0.0 {
+                return Ok(());
+            }
+            let c = &self.gfx.compositor;
+            let v = c.CreateSpriteVisual()?;
+            v.SetBrush(&c.CreateColorBrushWithColor(windows::UI::Color { A: 255, R: 0, G: 0, B: 0 })?)?;
+            v.SetOpacity(0.0)?;
+            self.bars.Children()?.InsertAtBottom(&v)?;
+            self.shade = Some((v, 0.0));
+        }
+        let r = self.band_place(st, 0.0);
+        let Some((v, was)) = &mut self.shade else { return Ok(()) };
+        v.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0.0 })?;
+        v.SetSize(Vector2 { X: r.w, Y: r.h })?;
+        if std::mem::replace(was, to) != to {
+            smooth_compose::glass::fade(&*v, None, to, motion.popover(), Duration::ZERO)?;
+        }
+        Ok(())
+    }
+
     /// Leave a thin line where the bar went, or take it away. The window stays with it.
     fn trace(&mut self, st: &State, motion: Motion) -> Result<()> {
         let (wanted, time) = (st.cfg.bar.line && !self.kept_off, motion.popover());
@@ -723,6 +748,7 @@ impl Overlay {
         }
 
         self.unite(st, motion, held.map(|h| h.0))?;
+        self.darken(st, motion)?;
         self.trace(st, motion)?;
         self.feel(st)?;
         if first {
