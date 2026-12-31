@@ -232,7 +232,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
-                i(g::SETTINGS, "Repair Windows", Act::Open(What::Menu(Menu::Tools))),
+                i(g::REPAIR, "Repair Windows", Act::Open(What::Menu(Menu::Tools))),
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);

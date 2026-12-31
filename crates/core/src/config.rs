@@ -2044,6 +2044,11 @@ mod tests {
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
     #[test]
+    fn the_cover_is_a_small_picture_until_asked() {
+        let pill = |s: &str| Config::parse(&format!("[pill]\n{s}")).pill;
+        assert_eq!((pill("").cover, pill("cover = \"fade\"\ncover_softness = 140").cover_softness), (Cover::Thumbnail, 100.0));
+    }
+    #[test]
     fn notifications_make_no_sound_until_asked() {
         assert!(!Config::default().alerts.sound);
         assert!(Config::parse("[alerts]\nsound = true").alerts.sound);

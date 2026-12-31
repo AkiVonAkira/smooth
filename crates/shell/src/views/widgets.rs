@@ -212,7 +212,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             let items = st.shown_wallpapers();
             if items.is_empty() && show_engine && (engine_running || st.wall_tab == WallTab::Engine) {
-                ui.empty(a, g::PICTURE, tr("No Wallpaper Engine wallpapers"), tr("Subscribe or create one in Wallpaper Engine"));
+                ui.empty(a, g::PICTURE, "No Wallpaper Engine wallpapers", "Subscribe or create one in Wallpaper Engine");
             } else {
                 ui.out.body = Some((a, items.len().div_ceil(3) as f32 * 88.0));
             }

@@ -1440,12 +1440,14 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             let shown = w.clamp(60.0, 210.0);
             let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor && cfg.keys && cfg.beside == Beside::Wave) else {
                 let from = f.x;
+                let seeks = cfg.beside == Beside::Playback && t.duration > 0.0;
+                let up = if seeks { -3.0 } else { 0.0 };
                 if singing(st) {
-                    f.add(LYRIC.min(ctx.w * 0.23), |ui, r| sung(ui, st, t, r));
+                    f.add(LYRIC.min(ctx.w * 0.23), |ui, r| sung(ui, st, t, r.offset(0.0, up)));
                 } else {
-                    f.add(shown, |ui, r| song(ui, st, t, r));
+                    f.add(shown, |ui, r| song(ui, st, t, r.offset(0.0, up)));
                 }
-                if cfg.beside == Beside::Playback && t.duration > 0.0 {
+                if seeks {
                     let wide = f.x - from;
                     f.add(0.0, |ui, _| {
                         let h = ui.p.area().h;

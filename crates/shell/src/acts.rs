@@ -650,7 +650,7 @@ impl App {
 
             Act::Wallpaper(p) => {
                 if smooth_core::wallpaper_engine::is_project(&p) && smooth_platform::wallpaper_engine::is_elevated_mismatch() {
-                    self.say(tr("Wallpaper Engine runs as administrator"), tr("Run Smooth as administrator or lower Wallpaper Engine priority"));
+                    self.say("Wallpaper Engine runs as administrator", "Run Smooth as administrator or lower Wallpaper Engine priority");
                     return;
                 }
                 let single = self.screens.len() <= 1;
