@@ -17,6 +17,7 @@ pub mod downloads;
 pub mod drives;
 pub mod files;
 mod gpu;
+mod gpu_sensors;
 mod headset;
 pub mod hotspot;
 pub mod image;

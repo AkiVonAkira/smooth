@@ -1195,7 +1195,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
     let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
-    let gpu = |id, name: &str, load, used, total, celsius| os::stats::Gpu { id, name: name.into(), load, used, total, celsius };
+    let gpu = |id, name: &str, load, used, total, celsius| os::stats::Gpu { id, name: name.into(), load, used, total, celsius, sensors: Default::default() };
     st.stats = os::stats::Stats {
         cpu: 0.41,
         uptime: 3 * 86400 + 4 * 3600,
@@ -1209,6 +1209,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             .into(),
         ..Default::default()
     };
+    st.stats.gpus[0].sensors =
+        os::stats::Sensors { clock: Some(2610), memory_clock: Some(1437), power: Some(142), power_limit: Some(320), fan_part: Some(36), hottest: Some(74), ..Default::default() };
     st.adapters = [("1", "Ethernet"), ("2", "VPN"), ("3", "Wi-Fi")].map(|(id, name)| os::stats::Adapter { id: id.into(), name: name.into() }).into();
     for i in 0..60 {
         st.gpu.next([(1, 0.22 + 0.12 * (i as f32 * 0.21).sin()), (2, 0.03)].into_iter(), 60);

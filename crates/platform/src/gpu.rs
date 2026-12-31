@@ -1,5 +1,6 @@
 //! The graphics cards, by the counters Windows keeps for those of every maker.
 use crate::counters::Counters;
+use crate::gpu_sensors::{plain, Reader, Sensors};
 use smooth_core::gpu::{engine, memory_of, Choice, Engines, Load};
 use windows::core::GUID;
 use windows::Wdk::Graphics::Direct3D::*;
@@ -25,10 +26,12 @@ pub struct Gpu {
     pub total: u64,
     /// Not every one tells it.
     pub celsius: Option<f32>,
+    pub sensors: Sensors,
 }
 
 struct Card {
     name: String,
+    vendor: u32,
     dedicated: u64,
     shared: u64,
 }
@@ -43,14 +46,7 @@ fn cards() -> Vec<(u64, Card)> {
         all.filter(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
             .map(|d| {
                 let id = (d.AdapterLuid.HighPart as u32 as u64) << 32 | d.AdapterLuid.LowPart as u64;
-                (
-                    id,
-                    Card {
-                        name: crate::util::text(&d.Description).replace("(R)", "").replace("(TM)", "").trim().into(),
-                        dedicated: d.DedicatedVideoMemory as u64,
-                        shared: d.SharedSystemMemory as u64,
-                    },
-                )
+                (id, Card { name: plain(&crate::util::text(&d.Description)), vendor: d.VendorId, dedicated: d.DedicatedVideoMemory as u64, shared: d.SharedSystemMemory as u64 })
             })
             .collect()
     }
@@ -83,15 +79,16 @@ pub struct Cards {
     load: Load,
     choice: Choice,
     shown: Option<u64>,
+    reader: Option<(u64, Reader)>,
 }
 impl Cards {
     /// Let go of the counters. How long the engines ran so far stays: without that the next reading has nothing to compare
     /// with, and says that every card does nothing.
     pub fn rest(&mut self) {
-        self.open = None;
+        (self.open, self.reader) = (None, None);
     }
     /// The card that stands for all comes first: the one of that name, or else the busiest.
-    pub fn sample(&mut self, celsius: bool, wanted: &str) -> Vec<Gpu> {
+    pub fn sample(&mut self, celsius: bool, sensors: bool, wanted: &str) -> Vec<Gpu> {
         if self.open.is_none() {
             self.open = Counters::open(ENGINES, "*").zip(Counters::open(MEMORY, "*"));
         }
@@ -117,10 +114,16 @@ impl Cards {
         let first = all.first().map(|c| c.0);
         let celsius = celsius && (wanted.is_none() || wanted == first || wanted.is_some_and(|id| !self.choice.sleeps(id)));
         all.sort_by_key(|c| Some(c.0) != self.shown);
+        let ask = all.first().filter(|_| sensors && celsius).map(|c| (c.0, c.1.vendor, c.1.name.as_str()));
+        if self.reader.as_ref().map(|r| r.0) != ask.map(|a| a.0) {
+            self.reader = None;
+            self.reader = ask.map(|(id, vendor, name)| (id, Reader::new(vendor, name)));
+        }
+        let mut told = self.reader.as_ref().map(|r| r.1.read());
         all.into_iter()
             .map(|(id, c, (_, own, shared), load)| {
                 let (used, total) = if c.dedicated >= OWN { (*own, c.dedicated) } else { (own + shared, c.dedicated + c.shared) };
-                Gpu { id, name: c.name.clone(), load, used, total, celsius: (celsius && Some(id) == self.shown).then(|| self::celsius(id)).flatten() }
+                Gpu { id, name: c.name.clone(), load, used, total, celsius: (celsius && Some(id) == self.shown).then(|| self::celsius(id)).flatten(), sensors: told.take().unwrap_or_default() }
             })
             .collect()
     }
@@ -138,11 +141,11 @@ mod tests {
     #[ignore = "measures this computer, which has to draw something meanwhile"]
     fn the_first_reading_after_a_pause_says_something() {
         let mut c = Cards::default();
-        c.sample(false, "");
+        c.sample(false, false, "");
         for _ in 0..3 {
             c.rest();
             std::thread::sleep(Duration::from_secs(1));
-            let v = c.sample(false, "");
+            let v = c.sample(false, false, "");
             println!("{v:?}");
             assert!(v.iter().any(|g| g.load > 0.0));
         }
@@ -153,7 +156,7 @@ mod tests {
         let mut c = Cards::default();
         for _ in 0..6 {
             let t = Instant::now();
-            let v = c.sample(false, "");
+            let v = c.sample(false, false, "");
             let plain = t.elapsed();
             let t = Instant::now();
             let id = c.shown.and_then(celsius);

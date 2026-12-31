@@ -45,7 +45,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Memory | Island::Cpu | Island::Gpu => {
                 let above = match i {
                     Island::Memory | Island::Cpu => programs::CARD + 12.0,
-                    _ => 92.0 + CARD + st.stats.gpus.len().saturating_sub(1) as f32 * LINE,
+                    _ => 92.0 + CARD + st.stats.gpus.first().map_or(0.0, |g| told(st, g).len().div_ceil(2) as f32 * TOLD) + st.stats.gpus.len().saturating_sub(1) as f32 * LINE,
                 };
                 let above = PAD * 2.0 + 30.0 + above;
                 (340.0, above + programs::height(st, max - above))
@@ -118,8 +118,9 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 return ui.empty(a, g::INFO, tr("No graphics card found"), "");
             };
             lately(ui, &mut a, g.load, st.gpu.of(g.id));
-            let r = a.cut_top(CARD);
-            card(ui, rect(r.x, r.y - 4.0, r.w, r.h - 4.0), g);
+            let told = told(st, g);
+            let r = a.cut_top(CARD + told.len().div_ceil(2) as f32 * TOLD);
+            card(ui, rect(r.x, r.y - 4.0, r.w, r.h - 4.0), g, &told);
             for g in others {
                 let mut r = a.cut_top(LINE);
                 ui.right(&percent(g.load), r.cut_right(48.0).offset(-14.0, 0.0), 12.0, 600, c.dim);
@@ -249,7 +250,28 @@ fn more_apps(ui: &mut Ui) {
 
 /// The place of the graphics card that is shown.
 const CARD: f32 = 84.0;
-fn card(ui: &mut Ui, r: Rect, g: &Gpu) {
+const TOLD: f32 = 22.0;
+fn told(st: &State, g: &Gpu) -> Vec<(&'static str, String)> {
+    let s = &g.sensors;
+    let heat = |v: Option<u32>| v.map(|v| temperature(st, v as f32));
+    let mhz = |v: Option<u32>| v.map(|v| format!("{v} MHz"));
+    let power = s.power.map(|p| s.power_limit.map_or(format!("{p} W"), |most| format!("{p} / {most} W")));
+    let fan = match (s.fan, s.fan_part) {
+        (Some(n), _) => Some(format!("{n} rpm")),
+        (_, part) => part.map(|p| percent(p as f32 / 100.0)),
+    };
+    let all = [
+        ("Clock", mhz(s.clock)),
+        ("Memory", mhz(s.memory_clock)),
+        ("Power", power),
+        ("Fan", fan),
+        ("Hot spot", heat(s.hottest)),
+        ("Memory", heat(s.memory_heat)),
+        ("Voltage", s.millivolts.map(|v| format!("{:.2} V", v as f32 / 1000.0))),
+    ];
+    all.into_iter().filter_map(|(name, v)| Some((name, v?))).collect()
+}
+fn card(ui: &mut Ui, r: Rect, g: &Gpu, told: &[(&str, String)]) {
     let c = ui.c;
     ui.card(r);
     let mut q = r.inset(14.0, 10.0);
@@ -262,6 +284,13 @@ fn card(ui: &mut Ui, r: Rect, g: &Gpu) {
     ui.right(&format!("{} / {}", bytes(g.used), bytes(g.total)), t.cut_right(150.0), 12.0, 400, c.dim);
     ui.text(tr("Video memory"), t, 12.0, 400, c.dim);
     level(ui, rect(q.x, q.y + 5.0, q.w, 7.0), part(g.used, g.total));
+    q.cut_top(18.0);
+    for row in told.chunks(2) {
+        for ((name, v), r) in row.iter().zip(q.cut_top(TOLD).columns(2, 18.0)) {
+            ui.right(v, r, 12.0, 600, c.text);
+            ui.text(name, r, 12.0, 400, c.dim);
+        }
+    }
 }
 fn level(ui: &Ui, r: Rect, v: f32) {
     ui.p.fill(r, r.h / 2.0, ui.c.track);

@@ -961,6 +961,7 @@ impl App {
                     gpu: card || gpu,
                     card: self.st.cfg.bar.card.clone(),
                     celsius: card || gpu && self.st.cfg.bar.gpu == GpuShows::Temperature,
+                    sensors: card,
                     top: self.shown.panel.as_ref().and_then(|p| listed_by(&p.what)).map(|by| (by, self.st.wins.iter().map(|w| w.pid).collect())),
                     open: self.st.programs.open.clone(),
                     net_apps: widget == Some(Island::Network),

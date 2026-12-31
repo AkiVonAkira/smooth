@@ -2,6 +2,7 @@
 use crate::counters::Counters;
 use crate::gpu::Cards;
 pub use crate::gpu::Gpu;
+pub use crate::gpu_sensors::Sensors;
 use crate::util::{process_path, text};
 use smooth_core::flow::{Count, Flow};
 use smooth_core::stats::{entries, Entry, Sample};
@@ -67,6 +68,7 @@ pub struct Ask {
     /// The name of a graphics card; empty for the busiest.
     pub card: String,
     pub celsius: bool,
+    pub sensors: bool,
     /// The programs that take the most of something, and which processes have a window.
     pub top: Option<(By, HashSet<u32>)>,
     /// The program whose parts are wanted, too.
@@ -154,7 +156,7 @@ impl Sampler {
             self.drives.clear();
         }
         let gpus = if ask.gpu {
-            self.cards.sample(ask.celsius, &ask.card)
+            self.cards.sample(ask.celsius, ask.sensors, &ask.card)
         } else {
             self.cards.rest();
             vec![]
