@@ -8,10 +8,10 @@ use crate::surface::Place;
 use crate::ui::Spot;
 use crate::views::topic;
 use smooth_core::i18n::tr;
-use smooth_core::programs::{self, Aside, Hold, Look, Used, HOLD};
+use smooth_core::programs::{self, Aside, Hold, Look, Slowed, Used, Work, HOLD};
 use smooth_core::tasks::media_owner;
-use smooth_platform::stats::{self, Process};
-use smooth_platform::{util, wins};
+use smooth_platform::stats::{self, By, Process};
+use smooth_platform::{programs as os, util, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -24,6 +24,8 @@ pub enum Do {
     /// All that nobody has used for a while.
     CloseIdle,
     Restart(Process),
+    /// Let it take its time, or no longer.
+    Slow(Process),
     /// Only after it was held, see `App::held_long`.
     End(Process),
     GiveBack,
@@ -42,17 +44,36 @@ pub struct Programs {
     pub over: Option<(String, bool)>,
     /// The lines below the list.
     pub aside: Vec<Aside>,
+    /// What all of them take of the processor, once that is known.
+    pub load: Option<f32>,
+    /// What the panel lists them by.
+    pub by: By,
+    pub slowed: Slowed,
     /// For pictures: how far "Hold to end task" has filled up.
     pub filled: Option<f32>,
     used: Used,
     began: Instant,
-    /// How many lists there were since the panel opened.
+    /// How many lists there were since the panel opened, and what each has worked since.
     looks: u32,
+    work: Work,
     held: Hold<Process>,
 }
 impl Default for Programs {
     fn default() -> Self {
-        Programs { open: None, over: None, aside: vec![], filled: None, used: Used::default(), began: Instant::now(), looks: 0, held: Hold::default() }
+        Programs {
+            open: None,
+            over: None,
+            aside: vec![],
+            load: None,
+            by: By::Memory,
+            slowed: Slowed::default(),
+            filled: None,
+            used: Used::default(),
+            began: Instant::now(),
+            looks: 0,
+            work: Work::default(),
+            held: Hold::default(),
+        }
     }
 }
 impl Programs {
@@ -66,13 +87,26 @@ impl Programs {
     pub fn windows(&mut self, all: &[wins::Win]) {
         self.used.windows(all.iter().map(|w| w.hwnd), self.now());
     }
-    /// The panel is gone.
+    /// The panel is gone, or another one opens.
     pub fn closed(&mut self) {
-        (self.open, self.over, self.looks) = (None, None, 0);
+        (self.open, self.over, self.looks, self.work) = (None, None, 0, Work::default());
         self.aside.clear();
     }
     pub fn opened(&self, exe: &str) -> bool {
         self.open.as_ref().is_some_and(|o| o.eq_ignore_ascii_case(exe))
+    }
+    /// The bar ends, and nobody else knows how important each was.
+    pub fn leave(&mut self) {
+        let all = self.slowed.all();
+        self.slowed.back(&all, os::back);
+    }
+    /// There was no list yet.
+    pub fn fresh(&self) -> bool {
+        self.looks == 0
+    }
+    /// How much each works is known from the second list on.
+    pub fn unsure(&self) -> bool {
+        self.by != By::Memory && self.looks < 2
     }
 }
 
@@ -100,21 +134,37 @@ fn looks<'a>(st: &'a State) -> impl Iterator<Item = Look<'a>> {
             front: !windows.is_empty() && unused.is_none(),
             plays: windows.iter().any(|w| st.owner.get(w).is_some_and(|o| playing.contains(&o.as_str()))),
             unused,
-            average: None,
+            average: st.programs.work.average(&p.exe),
         }
     })
 }
 /// A new list has come.
-pub fn listed(st: &mut State, now: Vec<Process>, memory: bool) {
-    st.programs.looks += 1;
+pub fn listed(st: &mut State, now: Vec<Process>, by: By) {
     // What somebody aims at stays where it is.
-    let aims = st.programs.over.is_some() || st.programs.open.is_some();
+    let aims = !st.programs.unsure() && st.programs.looks > 0 && (st.programs.over.is_some() || st.programs.open.is_some());
+    st.programs.by = by;
+    st.programs.looks += 1;
+    if !st.programs.unsure() {
+        st.programs.load = Some(st.stats.programs.1);
+    }
+    let at = st.programs.began.elapsed().as_secs_f64();
+    st.programs.work.look(now.iter().map(|p| (p.exe.as_str(), p.cpu)), at);
     st.top = if aims { programs::keep(&st.top, now) } else { now };
     if !st.top.iter().any(|p| st.programs.opened(&p.exe)) {
         st.programs.open = None;
     }
-    // The first list does not know yet who is at work.
-    let aside = if memory && st.programs.looks > 1 { programs::idle(looks(st)) } else { vec![] };
+    // What a slow program has started since then is slow, too.
+    for p in &st.top {
+        if st.programs.slowed.on(p) {
+            st.programs.slowed.slow(&p.all, os::slow);
+        }
+    }
+    let aside = match by {
+        // The first list does not know yet who is at work.
+        By::Memory if st.programs.looks > 1 => programs::idle(looks(st)),
+        By::Cpu => programs::busy(looks(st)),
+        _ => vec![],
+    };
     st.programs.aside = if aims { programs::in_places(&st.programs.aside, aside, |a| a.exe().to_lowercase()) } else { aside };
 }
 /// Ask what the programs in sight are called, if nobody knows.
@@ -175,8 +225,8 @@ impl App {
             Do::Row(exe, _) => {
                 self.st.programs.open = Some(exe).filter(|e| !self.st.programs.opened(e));
                 self.dirty |= topic::MEMORY;
-                // Its parts come with the next list.
-                self.later(Tick::Stats, 0);
+                // Its parts come with the next list. How much each works needs a moment to be told.
+                self.later(Tick::Stats, if self.st.programs.by == By::Memory { 0 } else { 250 });
             }
             Do::Close(p, _) => self.close_program(&p),
             Do::CloseIdle => {
@@ -193,16 +243,24 @@ impl App {
                 self.close_program(&p);
                 let link = self.link.clone();
                 util::thread("restart", move || {
-                    let gone = smooth_platform::programs::ended(&main, Duration::from_secs(15));
+                    let gone = os::ended(&main, Duration::from_secs(15));
                     link.send(Msg::Program(Told::Closed(gone, id, name)));
                 });
+            }
+            Do::Slow(p) => {
+                let slowed = &mut self.st.programs.slowed;
+                if slowed.on(&p) {
+                    slowed.back(&p.all, os::back);
+                } else if !stats::may_end(&p) || !slowed.slow(&p.all, os::slow) {
+                    self.say(tr("Windows did not allow it"), &name(&self.st, &p.exe));
+                }
             }
             Do::End(_) => {}
             Do::GiveBack if self.run.hands_off => {}
             Do::GiveBack => {
                 let link = self.link.clone();
                 util::thread("give back", move || {
-                    smooth_platform::programs::give_back();
+                    os::give_back();
                     link.send(Msg::Program(Told::Changed));
                 });
             }

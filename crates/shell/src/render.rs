@@ -568,7 +568,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-bin" => What::Menu(Menu::RecycleBin),
         "menu-rest" => What::Menu(Menu::AtRest),
         "menu-desktops" => What::Menu(Menu::Desktops),
-        "menu-program" | "menu-hold" | "memory-open" | "memory-idle" => programs::staged(st, name),
+        "menu-program" | "menu-hold" | "memory-open" | "memory-idle" | "cpu" | "cpu-open" | "cpu-busy" => programs::staged(st, name),
         "menu-reset" => What::Menu(Menu::Reset(Page::Look)),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "note-over" => {

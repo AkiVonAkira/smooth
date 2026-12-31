@@ -2,7 +2,7 @@
 use crate::state::*;
 use smooth_core::config::Island;
 use smooth_core::programs::{Aside, Kind, Label, Part};
-use smooth_platform::stats::{Instance, Process};
+use smooth_platform::stats::{By, Instance, Process};
 
 const MB: u64 = 1 << 20;
 /// A tenth of a GB.
@@ -50,10 +50,26 @@ pub fn demo(st: &mut State) {
 fn path(st: &State, name: &str) -> String {
     st.top.iter().map(|p| p.exe.clone()).find(|e| e.contains(name)).unwrap_or_default()
 }
+fn sort(st: &mut State) {
+    let order = |a: (u64, f32, f32), b: (u64, f32, f32)| By::Cpu.order(a, b);
+    st.top.sort_by(|a, b| order((a.memory, a.cpu, a.gpu), (b.memory, b.cpu, b.gpu)));
+    for p in &mut st.top {
+        p.parts.sort_by(|a, b| order((a.memory, a.cpu, a.gpu), (b.memory, b.cpu, b.gpu)));
+    }
+}
 /// The panels with something open in them, and the menu of a row.
 pub fn staged(st: &mut State, name: &str) -> What {
-    let island = Island::Memory;
+    let island = if name.starts_with("cpu") { Island::Cpu } else { Island::Memory };
+    if island == Island::Cpu {
+        (st.programs.by, st.programs.load) = (By::Cpu, Some(st.stats.programs.1));
+        sort(st);
+    }
     match name {
+        "cpu-open" => st.programs.open = Some(path(st, "zen")),
+        "cpu-busy" => {
+            st.programs.aside = [("ChatGPT", 0.064), ("Discord", 0.031)].map(|(p, a)| Aside::Busy(path(st, p), a)).into();
+            st.programs.over = Some((path(st, "Everything"), false));
+        }
         "memory-open" => st.programs.open = Some(path(st, "T3 Code")),
         "memory-idle" => {
             const HOUR: i64 = 3600;

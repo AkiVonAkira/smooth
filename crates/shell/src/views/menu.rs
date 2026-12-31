@@ -429,7 +429,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
         return (n.min(LETTERS) as f32 * LETTER + 14.0, n.div_ceil(LETTERS) as f32 * LETTER + 14.0);
     }
     if let Menu::Program(p) = m {
-        return super::programs::menu_size(sh, p);
+        return super::programs::menu_size(st, sh, p);
     }
     let v = items(st, ctx, m);
     let w = v.iter().flatten().map(|i| match i.glyph {

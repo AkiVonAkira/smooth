@@ -40,8 +40,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu | Island::Gpu => {
                 let above = match i {
-                    Island::Memory => programs::CARD + 12.0,
-                    Island::Cpu => 92.0,
+                    Island::Memory | Island::Cpu => programs::CARD + 12.0,
                     _ => 92.0 + CARD + st.stats.gpus.len().saturating_sub(1) as f32 * LINE,
                 };
                 let above = PAD * 2.0 + 30.0 + above;
@@ -106,7 +105,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Cpu => {
             let up = if st.stats.uptime > 0 { tr("Up for {}").replace("{}", &span(st.stats.uptime)) } else { String::new() };
             meter_title(ui, &mut a, tr("Processor"), &up);
-            lately(ui, &mut a, st.stats.cpu, &st.cpu);
+            programs::cpu_card(ui, &mut a);
             programs::list(ui, a, By::Cpu);
         }
         Island::Gpu => {

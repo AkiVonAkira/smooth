@@ -54,6 +54,16 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
     }
 }
 
+/// What a panel lists the programs by, if it does.
+fn listed_by(w: &What) -> Option<stats::By> {
+    match w {
+        What::Widget(Island::Memory) => Some(stats::By::Memory),
+        What::Widget(Island::Cpu) => Some(stats::By::Cpu),
+        What::Widget(Island::Gpu) => Some(stats::By::Gpu),
+        _ => None,
+    }
+}
+
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
@@ -795,12 +805,13 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        if !matches!(widget, Some(Island::Memory | Island::Cpu | Island::Gpu)) {
+        if self.shown.panel.as_ref().is_none_or(|p| listed_by(&p.what).is_none()) {
             self.st.programs.closed();
         }
         if let Some(ms) = measure_every(self.shows(Island::meter), widget.is_some_and(Island::meter), self.game, self.looks) {
             if !self.waiting(Tick::Stats) {
-                self.after(Tick::Stats, ms);
+                let works = self.shown.panel.as_ref().and_then(|p| listed_by(&p.what)).is_some_and(|by| by != stats::By::Memory);
+                self.after(Tick::Stats, if works && self.st.programs.fresh() { ms.min(300) } else { ms });
             }
         } else {
             self.cancel(Tick::Stats);
@@ -948,13 +959,7 @@ impl App {
                     gpu: card || gpu,
                     card: self.st.cfg.bar.card.clone(),
                     celsius: card || gpu && self.st.cfg.bar.gpu == GpuShows::Temperature,
-                    top: match widget {
-                        Some(Island::Memory) => Some(stats::By::Memory),
-                        Some(Island::Cpu) => Some(stats::By::Cpu),
-                        Some(Island::Gpu) => Some(stats::By::Gpu),
-                        _ => None,
-                    }
-                    .map(|by| (by, self.st.wins.iter().map(|w| w.pid).collect())),
+                    top: self.shown.panel.as_ref().and_then(|p| listed_by(&p.what)).map(|by| (by, self.st.wins.iter().map(|w| w.pid).collect())),
                     open: self.st.programs.open.clone(),
                 };
                 let _ = self.to.stats.send(Some(ask));
@@ -1730,8 +1735,10 @@ impl App {
                 }
                 st.stats = s;
                 if let Some(t) = top {
-                    crate::programs::listed(st, t, matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Widget(Island::Memory))));
-                    crate::programs::describe(st, &self.link);
+                    if let Some(by) = self.shown.panel.as_ref().and_then(|p| listed_by(&p.what)) {
+                        crate::programs::listed(st, t, by);
+                        crate::programs::describe(st, &self.link);
+                    }
                 }
                 // A curve always moves on, and a panel shows more than the bar.
                 self.dirty |= if matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Widget(_))) {
@@ -2865,6 +2872,7 @@ impl App {
             }
             What::Widget(i) if i.meter() => {
                 self.st.top.clear();
+                self.st.programs.closed();
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {
@@ -3743,6 +3751,7 @@ impl App {
     }
     fn leave(&mut self) {
         self.end_peek();
+        self.st.programs.leave();
         wins::let_banner();
         // From now on nobody is told that this copy is running, so another one can take its place.
         win::destroy(self.host);

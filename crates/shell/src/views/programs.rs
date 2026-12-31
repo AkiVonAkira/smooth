@@ -12,7 +12,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Painter;
 use smooth_core::color::Color;
 use smooth_core::i18n::{pair, span, tr};
-use smooth_core::programs::{fit, known, memory, Aside, Kind, Label, Part};
+use smooth_core::programs::{fit, known, load, memory, Aside, Kind, Label, Part};
 use smooth_core::{rect, Rect};
 use smooth_platform::stats::{may_end, By, Process};
 
@@ -157,6 +157,23 @@ pub fn memory_card(ui: &mut Ui, a: &mut Rect) {
         give_back(ui, q);
     });
 }
+/// The load now and in the last minute, and who it comes from.
+pub fn cpu_card(ui: &mut Ui, a: &mut Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let known = st.programs.load;
+    let parts = load(st.stats.cpu, known.unwrap_or(0.0));
+    let named = [(tr("Programs"), Ink::Plain(c.accent)), ("Windows", Ink::Plain(c.accent.alpha(0.45))), (tr("Free"), Ink::Rest)];
+    let one = |(i, ((name, ink), n)): (usize, ((&'static str, Ink), u32))| {
+        // Whose the load is takes a second look.
+        let says = if known.is_none() && i < 2 { String::new() } else { smooth_core::i18n::percent(n) };
+        (name, n as f32 / 100.0, says, ink)
+    };
+    let all: Vec<Share> = named.into_iter().zip(parts).enumerate().map(one).collect();
+    card(ui, a, &all, |ui, mut q| {
+        ui.text(&percent(st.stats.cpu), q.cut_left(86.0), 26.0, 600, c.text);
+        curve(ui, q, &st.cpu, 60, 2.0);
+    });
+}
 /// The button for the file cache, as soon as that is worth it.
 fn give_back(ui: &mut Ui, room: Rect) {
     const GB: u64 = 1 << 30;
@@ -203,13 +220,17 @@ pub fn list(ui: &mut Ui, mut a: Rect, by: By) {
     }
     a.cut_top(GAP);
     let mut h = a.cut_top(HEAD).inset(0.0, 3.0);
-    let sum = below(st).map(|(p, _)| p.back()).sum();
-    let all = format!("{} · {}", tr("Close all"), bytes(sum));
-    let wide = ui.p.measure(&all, 12.5, 600) + 2.0;
-    let r = h.cut_right(wide);
-    ui.right(&all, r, 12.5, 600, c.accent);
-    ui.spot(r.center(r.w + 12.0, r.h - 2.0), &all, 8.0, Act::Programs(Do::CloseIdle));
-    ui.text(tr("Not used for a while"), h, 12.5, 600, c.dim);
+    if by == By::Memory {
+        let sum = below(st).map(|(p, _)| p.back()).sum();
+        let all = format!("{} · {}", tr("Close all"), bytes(sum));
+        let wide = ui.p.measure(&all, 12.5, 600) + 2.0;
+        let r = h.cut_right(wide);
+        ui.right(&all, r, 12.5, 600, c.accent);
+        ui.spot(r.center(r.w + 12.0, r.h - 2.0), &all, 8.0, Act::Programs(Do::CloseIdle));
+        ui.text(tr("Not used for a while"), h, 12.5, 600, c.dim);
+    } else {
+        ui.text(tr("Busy in the background"), h, 12.5, 600, c.dim);
+    }
     for (p, why) in below(st).take(under) {
         row(ui, a.cut_top(row_height(st, p, true)), p, by, Some(why));
     }
@@ -234,7 +255,11 @@ fn row(ui: &mut Ui, whole: Rect, p: &Process, by: By, why: Option<&Aside>) {
         ui.plate(all, 11.0, c.card);
     }
     let name = name(st, &p.exe);
-    let says = amount(by, p.memory, p.cpu, p.gpu);
+    let says = match why {
+        // On average, for that is why it is here.
+        Some(Aside::Busy(_, average)) => share(*average),
+        _ => amount(by, p.memory, p.cpu, p.gpu),
+    };
     let more = match why {
         Some(Aside::Idle(_, secs)) => span(secs / 3600 * 3600),
         _ if !p.server.is_empty() && !p.all.is_empty() && known(&p.exe).is_some() => tr("app and server").into(),
@@ -311,13 +336,19 @@ struct Line {
     /// What it brings, at the other end.
     back: String,
     act: Act,
+    /// It can be on or off.
+    on: Option<bool>,
 }
-fn lines(p: &Process) -> Vec<Option<Line>> {
-    let line = |glyph, label: &str, act| Line { glyph, label: label.into(), back: String::new(), act: Act::Programs(act) };
+fn lines(st: &State, p: &Process) -> Vec<Option<Line>> {
+    let line = |glyph, label: &str, act| Line { glyph, label: label.into(), back: String::new(), act: Act::Programs(act), on: None };
     let mut v = vec![];
     if closes(p) {
         v.push(Some(Line { back: tr("{} back").replace("{}", &bytes(p.back())), ..line(g::CLOSE, tr("Close"), Do::Close(p.clone(), false)) }));
         v.push(Some(line(g::RESTART, tr("Restart"), Do::Restart(p.clone()))));
+    }
+    if st.programs.by != By::Gpu && may_end(p) && !p.elevated {
+        let on = st.programs.slowed.on(p);
+        v.push(Some(Line { on: Some(on), ..line(if on { g::CHECK } else { g::LEAF }, tr("Slow down"), Do::Slow(p.clone())) }));
     }
     v.push(Some(Line { act: Act::Reveal(p.exe.clone()), ..line(g::FOLDER, tr("Show in folder"), Do::GiveBack) }));
     if may_end(p) {
@@ -327,8 +358,8 @@ fn lines(p: &Process) -> Vec<Option<Line>> {
 }
 const ITEM: f32 = 34.0;
 const RULE: f32 = 9.0;
-pub fn menu_size(sh: &Shared, p: &Process) -> (f32, f32) {
-    let all = lines(p);
+pub fn menu_size(st: &State, sh: &Shared, p: &Process) -> (f32, f32) {
+    let all = lines(st, p);
     let wide = all.iter().flatten().map(|l| {
         let back = if l.back.is_empty() { 0.0 } else { sh.measure(&l.back, 12.0, 400, None).0 + 24.0 };
         sh.measure(&l.label, 13.0, 600, None).0 + back
@@ -338,14 +369,18 @@ pub fn menu_size(sh: &Shared, p: &Process) -> (f32, f32) {
 pub fn menu(ui: &mut Ui, p: &Process) {
     let c = ui.c;
     let mut a = ui.p.area().inset(7.0, 7.0);
-    for l in lines(p) {
+    for l in lines(ui.st, p) {
         let r = a.cut_top(if l.is_some() { ITEM } else { RULE });
         let Some(l) = l else {
             ui.p.fill(rect(r.x + 8.0, r.cy() - 0.5, r.w - 16.0, 1.0), 0.0, c.line);
             continue;
         };
         let ends = matches!(l.act, Act::Programs(Do::End(_)));
-        ui.spot(r, &l.label, 11.0, l.act).detail = l.back.clone();
+        let s = ui.spot(r, &l.label, 11.0, l.act);
+        s.detail = l.back.clone();
+        if let Some(on) = l.on {
+            s.role = Role::Toggle(on);
+        }
         if ends {
             let radius = ui.shape(r, 11.0);
             ui.p.fill(r, radius, c.bad.alpha(0.2));
@@ -359,7 +394,18 @@ pub fn menu(ui: &mut Ui, p: &Process) {
             }
         }
         let mut q = r.inset(11.0, 0.0);
-        ui.p.icon(l.glyph, q.cut_left(16.0), 14.0, if ends { c.text } else { c.dim });
+        ui.p.icon(
+            l.glyph,
+            q.cut_left(16.0),
+            14.0,
+            if ends {
+                c.text
+            } else if l.on == Some(true) {
+                c.accent
+            } else {
+                c.dim
+            },
+        );
         q.cut_left(12.0);
         if !l.back.is_empty() {
             let wide = ui.p.measure(&l.back, 12.0, 400) + 2.0;
