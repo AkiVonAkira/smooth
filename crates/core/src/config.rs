@@ -1054,6 +1054,7 @@ pub struct Alerts {
     pub card: Corner,
     /// Keep the banners of Windows off the screen meanwhile.
     pub only_ours: bool,
+    pub sound: bool,
     /// Tell about a window that flashes, too.
     pub flashing: bool,
     /// Where, while the bar is on every screen.
@@ -1357,6 +1358,7 @@ impl Default for Alerts {
             in_pill: true,
             card: Corner::Off,
             only_ours: false,
+            sound: false,
             flashing: false,
             screen: TellOn::All,
             codes: true,
@@ -1998,6 +2000,11 @@ mod tests {
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn notifications_make_no_sound_until_asked() {
+        assert!(!Config::default().alerts.sound);
+        assert!(Config::parse("[alerts]\nsound = true").alerts.sound);
     }
     #[test]
     fn the_strip_behind_the_bar_is_dark_only_without_glass() {

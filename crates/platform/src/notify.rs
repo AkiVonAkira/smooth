@@ -285,6 +285,64 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
     tx
 }
 
+#[link(name = "winmm")]
+extern "system" {
+    fn PlaySoundW(psz_sound: *const u16, hmod: *mut std::ffi::c_void, fdw_sound: u32) -> i32;
+}
+
+fn expand_env(path: &str) -> String {
+    if !path.contains('%') {
+        return path.to_string();
+    }
+    let wide = HSTRING::from(path);
+    unsafe {
+        let needed = windows::Win32::System::Environment::ExpandEnvironmentStringsW(&wide, None);
+        if needed == 0 {
+            return path.to_string();
+        }
+        let mut buf = vec![0u16; needed as usize];
+        let written = windows::Win32::System::Environment::ExpandEnvironmentStringsW(&wide, Some(&mut buf));
+        if written == 0 {
+            return path.to_string();
+        }
+        crate::util::text(&buf[..written.min(buf.len() as u32) as usize])
+    }
+}
+
+/// Plays the user's configured Windows default notification sound asynchronously.
+/// Respects `(None)` when the Windows Sound event is cleared.
+pub fn play_sound() {
+    const SND_ASYNC: u32 = 0x0001;
+    const SND_NODEFAULT: u32 = 0x0002;
+    const SND_ALIAS: u32 = 0x0001_0000;
+    const SND_FILENAME: u32 = 0x0002_0000;
+    let key = r"AppEvents\Schemes\Apps\.Default\Notification.Default\.Current";
+    match crate::util::reg_text(windows::Win32::System::Registry::HKEY_CURRENT_USER, key, "") {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return;
+            }
+            let path = expand_env(trimmed);
+            let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+            unsafe {
+                let _ = PlaySoundW(wide.as_ptr(), std::ptr::null_mut(), SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+            }
+        }
+        None => {
+            let alias: Vec<u16> = "Notification.Default".encode_utf16().chain(std::iter::once(0)).collect();
+            unsafe {
+                let _ = PlaySoundW(alias.as_ptr(), std::ptr::null_mut(), SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
+            }
+        }
+    }
+}
+
+/// Opens the classic Windows Sound control panel directly on the **Sounds** tab.
+pub fn open_sound_settings() {
+    crate::util::run("rundll32.exe", "shell32.dll,Control_RunDLL mmsys.cpl,,2", false);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

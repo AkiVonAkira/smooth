@@ -482,6 +482,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.do_not_disturb",
             "alerts.quiet_shared",
             "alerts.in_pill",
+            "alerts.sound",
             "alerts.card",
             "alerts.only_ours",
             "alerts.flashing",
@@ -1134,6 +1135,10 @@ fn alerts(l: &mut List) {
         l.pick(tr("On which screen"), "", picks!(cfg.alerts.screen, alerts.screen; tr("All screens") => TellOn::All, tr("Main screen") => TellOn::Main, tr("The one in use") => TellOn::Used));
     }
     l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
+    l.toggle("Notification sound", "The one Windows has for notifications. Turn the banners of Windows off, or you hear it twice", cfg.alerts.sound, |c| c.alerts.sound ^= true);
+    if cfg.alerts.sound {
+        l.button("Change notification sound", "In the sounds of Windows, under Notification", tr("Open settings"), Act::OpenSoundSettings);
+    }
     l.toggle(tr("Over full screen"), tr("New ones and login codes also show over a video or a game"), cfg.alerts.over_full, |c| c.alerts.over_full ^= true);
     l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
     l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);

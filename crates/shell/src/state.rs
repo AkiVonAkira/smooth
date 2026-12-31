@@ -439,6 +439,7 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    OpenSoundSettings,
     Quit,
     RestartExplorer,
 }

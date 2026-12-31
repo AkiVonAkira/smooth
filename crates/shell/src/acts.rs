@@ -727,6 +727,11 @@ impl App {
                     launch(&tools, &u);
                 });
             }
+            Act::OpenSoundSettings => {
+                self.expect();
+                self.close(false);
+                util::thread("open-sound", notify::open_sound_settings);
+            }
             Act::Unlist(p) => {
                 self.st.recent.retain(|r| !r.1.eq_ignore_ascii_case(&p));
                 self.dirty |= topic::SEARCH;
