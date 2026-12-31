@@ -34,6 +34,7 @@ const MAXIMIZE: char = '\u{E922}';
 const RESTORE: char = '\u{E923}';
 const CLOSE: char = '\u{E8BB}';
 const WARNING: char = '\u{E7BA}';
+const CHART: char = '\u{E9D2}';
 /// The red of a close button under the pointer, in every theme.
 const CLOSE_RED: Color = rgb(0xc42b1c);
 
@@ -289,7 +290,7 @@ enum Look {
 }
 
 fn tabs() -> [(Tab, char, &'static str); 3] {
-    [(Tab::Processes, g::APPS, tr("Processes")), (Tab::Performance, g::SPEED, tr("Performance")), (Tab::Startup, g::POWER, tr("Startup"))]
+    [(Tab::Processes, g::APPS, tr("Processes")), (Tab::Performance, CHART, tr("Performance")), (Tab::Startup, g::POWER, tr("Startup"))]
 }
 
 /// With one digit after the point, also a zero, so that numbers stand in line.

@@ -137,7 +137,7 @@ fn search_row(v: &mut V, r: Rect) {
     let value_w = v.wide(&percent(1.0), 12.5, 600);
     let group = |v: &V, label: &str, words: bool| 18.0 + 6.0 + if words { v.wide(label, 12.5, 400) + 8.0 } else { 0.0 } + value_w;
     let all = |v: &V, words: bool| rings.iter().map(|g| group(v, g.0, words) + 18.0).sum::<f32>();
-    let words = r.w - all(v, true) >= 240.0;
+    let words = r.w - all(v, true) >= 190.0;
     let mut q = r;
     for (label, value, meter) in rings.iter().rev() {
         let g = q.cut_right(group(v, label, words));
@@ -265,7 +265,16 @@ fn row(v: &mut V, line: &Line, r: Rect, cols: &[(Column, f32, f32)], body: Rect)
         Line::App(i) => {
             let Some(a) = m.apps.get(i) else { return };
             let single = (a.procs.len() == 1).then(|| a.procs[0].id.pid);
-            let item = Item { pick: Pick::App(a.key.clone()), name: &a.name, exe: &a.exe, count: Some((a.procs.len(), m.order.open.contains(&a.key), &a.key)), load: a.load, status: a.status, pid: single, deep: false };
+            let item = Item {
+                pick: Pick::App(a.key.clone()),
+                name: &a.name,
+                exe: &a.exe,
+                count: Some((a.procs.len(), m.order.open.contains(&a.key), &a.key)),
+                load: a.load,
+                status: a.status,
+                pid: single,
+                deep: false,
+            };
             cells(v, &item, r, cols, body);
         }
         Line::Proc(i, j) => {
@@ -337,7 +346,7 @@ fn cells(v: &mut V, it: &Item, r: Rect, cols: &[(Column, f32, f32)], body: Rect)
                     Status::Hung => Some((WARNING, v.ink(chosen, c.warn))),
                 };
                 if let Some((gl, col)) = glyph {
-                    v.p.icon(gl, rect(cell.x + CELL, cell.y, 16.0, cell.h), 13.0, col);
+                    v.p.icon(gl, rect(cell.x + CELL - 1.5, cell.y, 16.0, cell.h), 13.0, col);
                 }
             }
             Column::Pid => {
@@ -391,7 +400,7 @@ fn tint(v: &V, cell: Rect, heat: f32, chosen: bool) {
         return;
     }
     let base = if heat > 0.8 { c.accent.mix(c.warn, (heat - 0.8) * 5.0) } else { c.accent };
-    let a = if c.dark { 0.07 + 0.33 * heat } else { 0.06 + 0.26 * heat };
+    let a = if c.dark { 0.05 + 0.42 * heat } else { 0.05 + 0.32 * heat };
     v.p.fill(cell.inset(4.0, 4.0), 6.0, base.alpha(a));
 }
 

@@ -172,7 +172,15 @@ fn large(v: &mut V, mut a: Rect, k: Meter) {
     }
     let (_, value) = now(m, k);
     for (j, line) in history(m, k).iter().enumerate() {
-        let col = if j == 0 { if legend { c.accent } else { load_color(&c, value) } } else { c.accent.mix(c.text, 0.5) };
+        let col = if j == 0 {
+            if legend {
+                c.accent
+            } else {
+                load_color(&c, value)
+            }
+        } else {
+            c.accent.mix(c.text, 0.5)
+        };
         v.p.chart(g, line, 2.0, col, j == 0);
     }
     let cw = a.w / cols as f32;
@@ -203,12 +211,9 @@ fn numbers(m: &Model, k: Meter) -> Vec<(&'static str, String)> {
             out.extend([(tr("Processes"), procs.to_string()), (tr("Threads"), threads.to_string()), (tr("Up time"), up)]);
             out
         }
-        Meter::Memory => vec![
-            (tr("In use"), bytes(s.mem_used)),
-            (tr("Available"), bytes(s.mem_total.saturating_sub(s.mem_used))),
-            (tr("File cache"), bytes(s.cache)),
-            (tr("Installed"), bytes(s.mem_total)),
-        ],
+        Meter::Memory => {
+            vec![(tr("In use"), bytes(s.mem_used)), (tr("Available"), bytes(s.mem_total.saturating_sub(s.mem_used))), (tr("File cache"), bytes(s.cache)), (tr("Installed"), bytes(s.mem_total))]
+        }
         Meter::Disk(l) => match s.disks.iter().find(|d| d.letter == l) {
             Some(d) => vec![(tr("Active time"), percent(d.busy)), (tr("Free"), bytes(d.free)), (tr("Used"), bytes(d.total.saturating_sub(d.free))), (tr("Size"), bytes(d.total))],
             None => vec![],

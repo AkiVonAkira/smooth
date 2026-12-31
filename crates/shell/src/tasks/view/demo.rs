@@ -95,7 +95,18 @@ fn lines(apps: &[App], o: &Order) -> Vec<Line> {
 /// A process: number, name, processor, megabytes, megabytes a second, graphics card.
 fn p(pid: u32, exe: &str, name: &str, cpu: f32, mb: f64, io: f64, gpu: f32) -> Proc {
     let load = Load { cpu, memory: (mb * MB) as u64, io: io * MB, gpu };
-    Proc { id: Instance { pid, started: pid as u64 * 7 }, parent: 0, exe: exe.into(), name: name.into(), load, status: Status::Running, threads: 8 + pid % 40, handles: 200 + pid % 900, elevated: false, may_end: true }
+    Proc {
+        id: Instance { pid, started: pid as u64 * 7 },
+        parent: 0,
+        exe: exe.into(),
+        name: name.into(),
+        load,
+        status: Status::Running,
+        threads: 8 + pid % 40,
+        handles: 200 + pid % 900,
+        elevated: false,
+        may_end: true,
+    }
 }
 fn app(key: &str, name: &str, exe: &str, group: Group, status: Status, mut procs: Vec<Proc>) -> App {
     for q in &mut procs {
@@ -119,7 +130,14 @@ fn apps() -> Vec<App> {
     vec![
         app("lumen", "Lumen Browser", lumen, Group::Apps, Status::Efficient, web),
         app("kiln", "Kiln Video Encoder", "D:\\Tools\\Kiln\\kiln.exe", Group::Apps, Status::Running, vec![p(10412, "", "Kiln Video Encoder", 0.642, 2431.7, 38.4, 0.38)]),
-        app("parley", "Parley", "C:\\Program Files\\Parley\\parley.exe", Group::Apps, Status::Running, vec![p(6604, "", "Parley", 0.0, 112.3, 0.0, 0.0), p(6688, "", "Parley Helper", 0.0, 36.8, 0.0, 0.0)]),
+        app(
+            "parley",
+            "Parley",
+            "C:\\Program Files\\Parley\\parley.exe",
+            Group::Apps,
+            Status::Running,
+            vec![p(6604, "", "Parley", 0.0, 112.3, 0.0, 0.0), p(6688, "", "Parley Helper", 0.0, 36.8, 0.0, 0.0)],
+        ),
         app(
             "smooth",
             "Smooth",
@@ -130,7 +148,14 @@ fn apps() -> Vec<App> {
         ),
         app("atlas", "Atlas Maps", "C:\\Program Files\\Atlas\\atlas.exe", Group::Apps, Status::Hung, vec![p(7350, "", "Atlas Maps", 0.0, 386.2, 0.0, 0.0)]),
         app("tempo", "Tempo", "C:\\Program Files\\Tempo\\tempo.exe", Group::Apps, Status::Running, vec![p(4470, "", "Tempo", 0.012, 204.5, 0.1, 0.01)]),
-        app("cloudsync", "Cloudsync", "C:\\Program Files\\Cloudsync\\cloudsync.exe", Group::Background, Status::Running, vec![p(3310, "", "Cloudsync", 0.004, 81.0, 1.4, 0.0), p(3344, "", "Cloudsync Watcher", 0.0, 15.2, 0.0, 0.0)]),
+        app(
+            "cloudsync",
+            "Cloudsync",
+            "C:\\Program Files\\Cloudsync\\cloudsync.exe",
+            Group::Background,
+            Status::Running,
+            vec![p(3310, "", "Cloudsync", 0.004, 81.0, 1.4, 0.0), p(3344, "", "Cloudsync Watcher", 0.0, 15.2, 0.0, 0.0)],
+        ),
         app("pixel", "Pixel Daemon", "C:\\Program Files\\Pixel\\pixeld.exe", Group::Background, Status::Running, vec![p(2980, "", "Pixel Daemon", 0.002, 22.4, 0.0, 0.031)]),
         app("inkwell", "Inkwell Updater", "C:\\Program Files\\Inkwell\\update.exe", Group::Background, Status::Suspended, vec![p(3720, "", "Inkwell Updater", 0.0, 4.1, 0.0, 0.0)]),
         app("paperboy", "Paperboy Agent", "C:\\Program Files\\Paperboy\\agent.exe", Group::Background, Status::Running, vec![p(3904, "", "Paperboy Agent", 0.0, 11.7, 0.0, 0.0)]),
@@ -141,7 +166,17 @@ fn apps() -> Vec<App> {
 }
 
 fn stats() -> Stats {
-    let sensors = Sensors { hottest: Some(52), memory_heat: Some(58), clock: Some(1410), memory_clock: Some(9501), power: Some(61), power_limit: Some(220), fan: Some(980), fan_part: Some(32), millivolts: Some(912) };
+    let sensors = Sensors {
+        hottest: Some(52),
+        memory_heat: Some(58),
+        clock: Some(1410),
+        memory_clock: Some(9501),
+        power: Some(61),
+        power_limit: Some(220),
+        fan: Some(980),
+        fan_part: Some(32),
+        millivolts: Some(912),
+    };
     Stats {
         cpu: 0.2,
         uptime: 3 * 86400 + 4 * 3600 + 12 * 60 + 55,
@@ -189,7 +224,15 @@ fn history() -> History {
 }
 
 fn startup() -> Vec<Startup> {
-    let s = |place, name: &str, exe: &str, args: &str, on, locked| Startup { place, entry: name.into(), name: name.into(), command: format!("\"{exe}\" {args}").trim_end().into(), exe: exe.into(), on, locked };
+    let s = |place, name: &str, exe: &str, args: &str, on, locked| Startup {
+        place,
+        entry: name.into(),
+        name: name.into(),
+        command: format!("\"{exe}\" {args}").trim_end().into(),
+        exe: exe.into(),
+        on,
+        locked,
+    };
     vec![
         s(Place::UserRun, "Parley", "C:\\Program Files\\Parley\\parley.exe", "--minimized", true, false),
         s(Place::UserRun, "Cloudsync", "C:\\Program Files\\Cloudsync\\cloudsync.exe", "/background", true, false),

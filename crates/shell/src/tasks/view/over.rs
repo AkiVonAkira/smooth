@@ -134,7 +134,18 @@ fn menu(v: &mut V, menu: &Menu) {
             v.glow(row, 8.0, act);
             v.focus(row, 8.0, act);
         }
-        v.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.act.is_none() { c.faint } else if i.bad { c.bad } else { c.dim });
+        v.p.icon(
+            i.glyph,
+            q.cut_left(16.0),
+            14.0,
+            if i.act.is_none() {
+                c.faint
+            } else if i.bad {
+                c.bad
+            } else {
+                c.dim
+            },
+        );
         q.cut_left(12.0);
         if let Some(on) = i.on {
             let check = q.cut_right(20.0);
@@ -174,7 +185,12 @@ fn ask(v: &mut V, pick: &Pick, name: &str, n: usize) {
     let end = rect(row.x, row.y, half, row.h);
     let cancel = rect(row.right() - half, row.y, half, row.h);
     let (end_act, cancel_act) = (Act::EndNow(pick.clone()), Act::Dismiss);
-    let (back, ink) = if c.edge.is_some() { (c.accent, c.on_accent) } else { (c.bad, Color::WHITE) };
+    let dark_ink = rgb(0x101014);
+    let (back, ink) = match c.edge {
+        Some(_) => (c.accent, c.on_accent),
+        None if c.bad.contrast(Color::WHITE) >= c.bad.contrast(dark_ink) => (c.bad, Color::WHITE),
+        None => (c.bad, dark_ink),
+    };
     v.p.fill(end, 14.0, back);
     if v.hovered(&end_act) {
         v.p.fill(end, 14.0, Color::WHITE.alpha(0.1));

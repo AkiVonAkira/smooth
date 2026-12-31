@@ -24,7 +24,11 @@ pub(super) fn draw(v: &mut V, area: Rect) {
     let (m, c) = (v.m, v.c);
     let mut a = area;
     let on = m.startup.iter().filter(|s| s.on).count();
-    let says = if m.startup.is_empty() { tr("Nothing starts when you sign in").to_string() } else { tr("{} of {} start when you sign in").replacen("{}", &on.to_string(), 1).replacen("{}", &m.startup.len().to_string(), 1) };
+    let says = if m.startup.is_empty() {
+        tr("Nothing starts when you sign in").to_string()
+    } else {
+        tr("{} of {} start when you sign in").replacen("{}", &on.to_string(), 1).replacen("{}", &m.startup.len().to_string(), 1)
+    };
     v.text(&says, a.cut_top(36.0), 13.0, 400, c.dim);
     a.cut_top(10.0);
     let from = a.w >= 520.0;
