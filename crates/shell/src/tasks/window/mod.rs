@@ -993,7 +993,7 @@ fn read(win: isize, wants: Receiver<Want>, back: Sender<Back>) {
                     continue;
                 }
                 let (stats, apps) = reader.read(&ask);
-                if !send(Back::Reading(stats, apps, data::clock())) {
+                if !send(Back::Reading(stats, apps, reader.clock())) {
                     return;
                 }
             }
