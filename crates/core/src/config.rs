@@ -71,7 +71,7 @@ choice!(
 );
 choice!(
     /// The corner of the screen where notifications have a card of their own, if any.
-    Corner { Off, TopLeft, TopRight, BottomLeft, BottomRight }
+    Corner { Off, Top, TopLeft, TopRight, BottomLeft, BottomRight }
 );
 choice!(
     /// Which limit of an account stands for all of them.

@@ -215,6 +215,10 @@ fn ask_again(tries: &mut u8, lost: bool) -> bool {
     lost && *tries <= STRIP_TRIES
 }
 
+fn drop_of(r: Rect, scale: f32) -> Shape {
+    Shape { rect: px(rect(r.cx() - r.h / 2.0, -r.h - 14.0, r.h, r.h), scale), radius: r.h / 2.0 * scale }
+}
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -842,6 +846,11 @@ impl Overlay {
                         *slot = Some(s);
                         continue;
                     }
+                    if p.what == What::Note && st.cfg.alerts.card == Corner::Top {
+                        note(s.unfold(&cx, Some(drop_of(r, self.scale))));
+                        *slot = Some(s);
+                        continue;
+                    }
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
@@ -857,6 +866,7 @@ impl Overlay {
                     let s = slot.take().unwrap();
                     note(match s.what {
                         What::StartFolder(_) => s.fold(motion, folder_icon),
+                        What::Note if st.cfg.alerts.card == Corner::Top && !motion.reduced => s.fold(motion, Some(drop_of(s.rect, self.scale))),
                         _ => match source(&s.what, &self.bar) {
                             Some(to) => s.fold(motion, Some(to)),
                             None => s.glass.pop_out(motion.popover().mul_f32(0.8)),

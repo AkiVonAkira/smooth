@@ -426,6 +426,51 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32
     strip.visual.SetBrush(&b)
 }
 
+pub struct Countdown {
+    pub visual: ShapeVisual,
+    arcs: [CompositionEllipseGeometry; 2],
+}
+impl Countdown {
+    pub fn new(gfx: &Gfx, r: Rect, stroke: f32, col: Color) -> Result<Countdown> {
+        let c = &gfx.compositor;
+        let side = r.w + stroke * 4.0;
+        let visual = c.CreateShapeVisual()?;
+        visual.SetSize(v2(side, side))?;
+        visual.SetOffset(v3(r.x - stroke * 2.0, r.y - stroke * 2.0))?;
+        let arc = |width: f32, alpha: f32| -> Result<CompositionEllipseGeometry> {
+            let g = c.CreateEllipseGeometry()?;
+            g.SetRadius(v2(r.w / 2.0, r.w / 2.0))?;
+            let s = c.CreateSpriteShapeWithGeometry(&g)?;
+            s.SetStrokeThickness(width)?;
+            s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
+            s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
+            s.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(col.alpha(alpha)))?)?;
+            s.SetOffset(v2(side / 2.0, side / 2.0))?;
+            s.SetRotationAngleInDegrees(-90.0)?;
+            visual.Shapes()?.Append(&s)?;
+            Ok(g)
+        };
+        arc(stroke, 0.16)?;
+        let arcs = [arc(stroke * 2.4, 0.22)?, arc(stroke, 1.0)?];
+        Ok(Countdown { visual, arcs })
+    }
+    pub fn run(&self, left: Duration, all: Duration, still: bool) -> Result<()> {
+        if still {
+            return Ok(());
+        }
+        let c = self.visual.Compositor()?;
+        let linear = c.CreateLinearEasingFunction()?;
+        for g in &self.arcs {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            a.InsertKeyFrame(0.0, (left.as_secs_f32() / all.as_secs_f32()).min(1.0))?;
+            a.InsertKeyFrameWithEasingFunction(1.0, 0.0, &linear)?;
+            a.SetDuration(span(left.max(Duration::from_millis(1))))?;
+            g.StartAnimation(h!("TrimEnd"), &a)?;
+        }
+        Ok(())
+    }
+}
+
 /// The blinking line in a text field.
 pub struct Caret {
     pub visual: SpriteVisual,

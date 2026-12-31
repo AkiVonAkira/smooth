@@ -5,7 +5,7 @@ use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::hold::Filling;
-use smooth_compose::parts::{glide, push, soft_edges, Caret, Frame, Lens, Marquee, Verse, Wave};
+use smooth_compose::parts::{glide, push, soft_edges, Caret, Countdown, Frame, Lens, Marquee, Verse, Wave};
 use smooth_compose::play;
 use smooth_compose::reading::reads_rtl;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
@@ -502,6 +502,7 @@ pub struct Page {
     marquee: Option<(Rect, String, Marquee)>,
     verse: Option<(Rect, String, Verse)>,
     filling: Option<((Rect, f32), Filling)>,
+    countdown: Option<((Rect, Instant), Countdown)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -540,6 +541,7 @@ impl Page {
             marquee: None,
             verse: None,
             filling: None,
+            countdown: None,
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
@@ -774,6 +776,24 @@ impl Page {
                 kids.InsertAtBottom(&f.visual)?;
                 self.filling = Some(((r, q), f));
             }
+        }
+        if self.out.countdown.map(|c| c.0) != self.countdown.as_ref().map(|c| c.0 .0) {
+            if let Some(c) = self.countdown.take() {
+                self.drop_part(&c.1.visual);
+            }
+        }
+        if let Some(now) = self.out.countdown.filter(|c| self.countdown.as_ref().is_none_or(|was| was.0 != *c)) {
+            let ring = match self.countdown.take() {
+                Some(c) => c.1,
+                None => {
+                    let c = Countdown::new(cx.gfx, px(now.0, k), 2.5 * k, pal.accent)?;
+                    kids.InsertAtTop(&c.visual)?;
+                    c
+                }
+            };
+            let all = Duration::from_secs(cx.st.cfg.alerts.seconds.max(1) as u64);
+            ring.run(now.1.saturating_duration_since(Instant::now()), all, cx.motion.reduced)?;
+            self.countdown = Some((now, ring));
         }
         match self.out.caret {
             Some(r) => {
