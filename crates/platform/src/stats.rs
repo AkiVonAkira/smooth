@@ -43,6 +43,9 @@ pub struct Stats {
     pub uptime: i64,
     pub mem_used: u64,
     pub mem_total: u64,
+    /// Files that Windows keeps in memory, and what all programs together take of memory and processor. Only with `Ask::top`.
+    pub cache: u64,
+    pub programs: (u64, f32),
     pub disks: Vec<Disk>,
     /// Bytes per second.
     pub down: f64,
@@ -65,6 +68,8 @@ pub struct Ask {
     pub celsius: bool,
     /// The programs that take the most of something, and which processes have a window.
     pub top: Option<(By, HashSet<u32>)>,
+    /// The program whose parts are wanted, too.
+    pub open: Option<String>,
 }
 
 #[derive(Default)]
@@ -76,6 +81,9 @@ pub struct Sampler {
     drives: HashMap<u32, (i64, i64)>,
     /// How long each process worked, and its path, for `top()`.
     per_process: HashMap<Instance, (u64, String)>,
+    /// What the processes of the open row do, and which programs run as administrator.
+    kinds: HashMap<Instance, smooth_core::programs::Kind>,
+    raised: HashMap<Instance, bool>,
     answer: Vec<u64>,
     process_total: u64,
     top_at: Option<Instant>,
@@ -149,7 +157,7 @@ impl Sampler {
             vec![]
         };
         let uptime = unsafe { GetTickCount64() } as i64 / 1000;
-        Stats { cpu, uptime, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, adapter, gpus }
+        Stats { cpu, uptime, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, adapter, gpus, ..Default::default() }
     }
     /// Nobody looks any more: let go of what is held open.
     pub fn rest(&mut self) {
@@ -172,13 +180,41 @@ impl Sampler {
 
     /// Drop cached per-process timings so reopening the widget starts fresh.
     pub fn clear_top(&mut self) {
-        (self.per_process, self.answer) = Default::default();
+        (self.per_process, self.answer, self.kinds, self.raised) = Default::default();
         self.process_total = 0;
         self.top_at = None;
     }
 
+    /// The same as `top`, with what the panel says besides: where all of it goes, and what the open row is made of.
+    pub fn list(&mut self, by: By, windows: &HashSet<u32>, open: Option<&str>, stats: &mut Stats) -> Vec<Process> {
+        use smooth_core::programs;
+        let samples = self.samples();
+        for s in samples.iter().filter(|s| !programs::system(&s.exe)) {
+            stats.programs = (stats.programs.0 + s.memory, stats.programs.1 + s.cpu);
+        }
+        if let Some((free, cache)) = crate::programs::memory().filter(|_| by == By::Memory) {
+            (stats.mem_used, stats.cache) = (stats.mem_total.saturating_sub(free), cache);
+        }
+        let gpu = |all: &[Instance]| self.cards.program(&all.iter().map(|i| i.pid).collect::<Vec<_>>());
+        let mut list = smooth_core::stats::top(&samples, windows, usize::MAX, by, gpu);
+        for p in &mut list {
+            p.elevated = p.all.first().is_some_and(|i| *self.raised.entry(*i).or_insert_with(|| crate::wins::elevated(i.pid)));
+        }
+        let open = list.iter_mut().find(|p| open.is_some_and(|o| p.exe.eq_ignore_ascii_case(o)));
+        let was = std::mem::take(&mut self.kinds);
+        if let Some(p) = open {
+            let kind = |s: &Sample| *self.kinds.entry(s.id).or_insert_with(|| was.get(&s.id).copied().unwrap_or_else(|| crate::programs::kind(&s.id, &s.exe)));
+            p.parts = programs::parts(&samples, windows, &p.exe, by, kind, gpu);
+        }
+        list
+    }
     /// The hungriest programs, with the processes that work for them. `windows`: which have a window.
     pub fn top(&mut self, n: usize, by: By, windows: &HashSet<u32>) -> Vec<Process> {
+        let samples = self.samples();
+        let gpu = |all: &[Instance]| self.cards.program(&all.iter().map(|i| i.pid).collect::<Vec<_>>());
+        smooth_core::stats::top(&samples, windows, n, by, gpu)
+    }
+    fn samples(&mut self) -> Vec<Sample> {
         let now = Instant::now();
         // When the widget was closed (e.g. with no stats island on the bar), old deltas are stale.
         if self.top_at.is_some_and(|t| now.saturating_duration_since(t) > Duration::from_secs(5)) {
@@ -200,8 +236,7 @@ impl Sampler {
         self.per_process = seen;
         self.process_total = total;
         self.top_at = Some(now);
-        let gpu = |all: &[Instance]| self.cards.program(&all.iter().map(|i| i.pid).collect::<Vec<_>>());
-        smooth_core::stats::top(&samples, windows, n, by, gpu)
+        samples
     }
     /// All of them at once, also those that cannot be opened: a third of them on a normal computer.
     fn processes(&mut self) -> Vec<Entry> {
