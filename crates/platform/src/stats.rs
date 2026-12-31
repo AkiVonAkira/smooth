@@ -99,7 +99,7 @@ pub struct Sampler {
 fn ft(t: FILETIME) -> u64 {
     (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64
 }
-fn cpu_times() -> (u64, u64) {
+pub(crate) fn cpu_times() -> (u64, u64) {
     let (mut i, mut k, mut u) = Default::default();
     unsafe {
         let _ = GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u));
@@ -222,6 +222,10 @@ impl Sampler {
         }
         list
     }
+    /// What some processes take of the graphics card that was read last.
+    pub(crate) fn gpu(&self, pids: &[u32]) -> f32 {
+        self.cards.program(pids)
+    }
     /// The hungriest programs, with the processes that work for them. `windows`: which have a window.
     pub fn top(&mut self, n: usize, by: By, windows: &HashSet<u32>) -> Vec<Process> {
         let samples = self.samples();
@@ -253,7 +257,7 @@ impl Sampler {
         samples
     }
     /// All of them at once, also those that cannot be opened: a third of them on a normal computer.
-    fn processes(&mut self) -> Vec<Entry> {
+    pub(crate) fn processes(&mut self) -> Vec<Entry> {
         const PROCESSES: i32 = 5;
         windows_core::link!("ntdll.dll" "system" fn NtQuerySystemInformation(what: i32, out: *mut u64, len: u32, needed: *mut u32) -> NTSTATUS);
         for _ in 0..4 {
@@ -281,7 +285,7 @@ pub fn may_end(p: &Process) -> bool {
 pub fn end(p: &Process) -> bool {
     may_end(p) && p.all.iter().filter(|i| !end_one(i)).count() == 0
 }
-fn end_one(i: &Instance) -> bool {
+pub(crate) fn end_one(i: &Instance) -> bool {
     if crate::wins::is_shell(i.pid) || i.pid == std::process::id() {
         return false;
     }
