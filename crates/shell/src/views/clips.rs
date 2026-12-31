@@ -163,7 +163,7 @@ fn actions(ui: &mut Ui, i: &StashItem, q: Rect) {
 fn choice(ui: &mut Ui, i: &StashItem, q: Rect, radius: f32, n: usize) {
     let on = n == ui.st.selected;
     if on {
-        ui.out.ring = Some((q, radius));
+        ui.out.ring = Some((q, ui.shape(q, radius)));
     }
     let label = format!("{}, {}", title(i), ago(ui.st, i.at));
     let s = ui.spot(q, &label, radius, Act::Paste(i.id));
@@ -255,6 +255,7 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
     if !ui.p.sees(r) {
         return;
     }
+    let radius = ui.shape(r, radius);
     let sign = match &i.kind {
         _ if i.face().is_some() => match i.face().and_then(|p| ui.st.icon(&format!("preview:{p}"))) {
             Some(b) => {

@@ -4,6 +4,7 @@ use crate::overlay::{self, Panel};
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
+mod hover;
 use smooth_compose::painter::Shared;
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
@@ -41,6 +42,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
         smooth_core::i18n::set_language(args.iter().find(|a| smooth_core::i18n::find(a).is_some()).map_or("en", |a| a.as_str()));
+        hover::ask(args);
         let gfx = Gfx::new()?;
         // `digits=٠` for the ones that the region of Windows would ask for.
         gfx.shared.set_locale(smooth_core::i18n::tag(), val("digits").and_then(|d| d.chars().next()).unwrap_or(smooth_core::i18n::zero()));
@@ -748,7 +750,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
-                "windows": out.thumbs.iter().map(|(h, r)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
+                "windows": out.thumbs.iter().map(|(h, r, _)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
                 "spots": out.spots.iter().map(|s| serde_json::json!({ "name": s.label, "at": four(s.r) })).collect::<Vec<_>>(),
             });
             all.insert(key, view);
@@ -797,6 +799,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         let mut ui = Ui::new(p, st, ctx);
         views::draw(&mut ui, w);
         out = ui.done();
+        hover::light(p, st, &out);
         if let Some((r, q)) = out.ring {
             p.stroke(r, q, 2.0, st.pal.accent);
         }
@@ -821,13 +824,14 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         if let Some(r) = out.caret {
             p.fill(r, 0.8, st.pal.accent);
         }
-        for (_, r) in &out.thumbs {
-            p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
+        for (_, r, q) in &out.thumbs {
+            p.fill_gradient(*r, *q, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
             p.inner(rect(r.x, r.y - scroll.min(h - r.h).max(0.0), r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
+                ui.nest.within(out.beside);
                 views::body(&mut ui, w);
                 if let Some(d) = st.pin_drag.as_ref().filter(|d| d.folder.is_some() == matches!(w, What::StartFolder(_))) {
                     for (i, tile) in d.tiles.iter().enumerate() {
@@ -839,6 +843,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                     }
                 }
                 let o = ui.done();
+                hover::light(p, st, &o);
                 if let Some((r, q)) = o.ring {
                     p.stroke(r, q, 2.0, st.pal.accent);
                 }
@@ -850,7 +855,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         }
         if let Some((r, h)) = out.day {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
+            p.inner(rect(r.x, r.y, r.w, h), |p| {
+                let mut ui = Ui::new(p, st, ctx);
+                views::day(&mut ui);
+                let o = ui.done();
+                hover::light(p, st, &o);
+            });
             p.unclip();
         }
     });
@@ -866,7 +876,7 @@ fn source(st: &State, sh: &Shared, mut ctx: Ctx, w: &What) -> Rect {
     let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
     let s = edge.seat(screen, r);
     let n = if *w == What::Start { 0.0 } else { 2.0 };
-    edge.place(screen, Seat { at: s.at + 5.0 + n * views::bar::SLOT, len: views::bar::SLOT, ..s })
+    edge.place(screen, Seat { at: s.at + views::bar::END + n * views::bar::SLOT, len: views::bar::SLOT, ..s })
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;

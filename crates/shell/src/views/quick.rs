@@ -52,7 +52,8 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     let (tip, key) = (tray_label(ui.st, i), ui.st.tray[i].pin_key.clone());
     if ui.st.tray_drag.as_ref().is_some_and(|d| d.key == key) {
         // It hangs on the pointer, and this is where it would go.
-        ui.p.fill(q.center(26.0, 26.0), 9.0, ui.c.track);
+        let q = q.center(26.0, 26.0);
+        ui.p.fill(q, ui.nest.fit(q, 9.0), ui.c.track);
     } else {
         ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
     }
@@ -322,7 +323,7 @@ fn small(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, on: Option<boo
     let c = ui.c;
     let lit = on == Some(true);
     if lit {
-        ui.p.fill(r, 15.0, c.accent);
+        ui.p.fill(r, ui.shape(r, 15.0), c.accent);
     } else {
         ui.plate(r, 15.0, c.card);
     }

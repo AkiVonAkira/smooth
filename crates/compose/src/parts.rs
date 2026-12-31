@@ -96,13 +96,13 @@ impl Frame {
         if !shown {
             fade(&self.visual, None, 1.0, time, Duration::ZERO)?;
         }
-        if was == Some(r) {
-            return Ok(());
-        }
         let i = self.line / 2.0;
         let a = r.inset(i, i);
         let q = (radius - i).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
         self.geo.SetCornerRadius(v2(q, q))?;
+        if was == Some(r) {
+            return Ok(());
+        }
         match on.filter(|_| was.is_some()) {
             Some(k) => self.shape_to(a, k)?,
             None => {
@@ -119,11 +119,16 @@ impl Frame {
     fn parts(a: Rect) -> [(&'static HSTRING, f32); 4] {
         [(h!("Offset.X"), a.x), (h!("Offset.Y"), a.y), (h!("Size.X"), a.w), (h!("Size.Y"), a.h)]
     }
-    /// Draw in by `by` under a finger, and out again with 0.
-    pub fn squeeze(&self, by: f32, on: Option<Spring>) -> Result<()> {
+    /// Draw in by `by` under a finger, and out again with 0. `radius`: what is left of it then.
+    pub fn squeeze(&self, by: f32, radius: f32, on: Option<Spring>) -> Result<()> {
         let i = self.line / 2.0 + by;
         match (self.at(), on) {
-            (Some(r), Some(s)) => self.shape_to(r.inset(i, i), s),
+            (Some(r), Some(s)) => {
+                let a = r.inset(i, i);
+                let q = (radius - self.line / 2.0).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
+                self.geo.SetCornerRadius(v2(q, q))?;
+                self.shape_to(a, s)
+            }
             _ => Ok(()),
         }
     }

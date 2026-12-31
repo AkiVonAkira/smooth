@@ -4,6 +4,7 @@ pub mod clips;
 pub mod home;
 pub mod marks;
 pub mod menu;
+pub mod nest;
 pub mod note;
 pub mod quick;
 pub mod settings;
@@ -247,6 +248,8 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
+    let a = ui.p.area();
+    ui.nest.glass(a, radius(ui.st, w, (a.w, a.h)));
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
