@@ -441,7 +441,22 @@ pub fn helper(exe: &str, parent: &str) -> bool {
 /// What comes after the program in its command line, ready to be put behind it again, without what only starts it out of sight.
 /// `None`: it cannot be told where the program ends. There may be keys in it, so nothing of it is left behind in memory.
 pub fn arguments(line: &[u16], exe: &str) -> Option<Vec<u16>> {
-    const HIDDEN: [&str; 8] = ["silent", "start-minimized", "os-autostart", "hidden", "minimized", "background", "autostart", "tray"];
+    // Chrome and Edge start with the last two at sign-in, and open their first window in there later.
+    const HIDDEN: [&str; 13] = [
+        "silent",
+        "start-minimized",
+        "startminimized",
+        "minimized",
+        "hidden",
+        "background",
+        "autostart",
+        "os-autostart",
+        "tray",
+        "startintray",
+        "start-in-tray",
+        "no-startup-window",
+        "win-session-start",
+    ];
     let letter = |c: char| c as u16;
     let space = |c: &u16| *c == letter(' ') || *c == letter('\t');
     let same = |a: &[u16], b: &str| {

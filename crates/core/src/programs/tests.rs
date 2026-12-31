@@ -346,6 +346,7 @@ fn a_program_starts_again_with_its_own_words() {
     is(r"D:\zen.exe", "");
     assert_eq!((of(r"C:\Some Apps\Other.exe --x"), of(r#""never closed"#)), (None, None), "half a path is no word");
     is(r#"zen.exe -silent --a --start-minimized -os-autostart --hidden /minimized "--background" --autostart -Tray b"#, " --a b");
+    is(r#""C:\Some Apps\Zen.exe" --no-startup-window --win-session-start --user-data-dir="C:\my one""#, r#" --user-data-dir="C:\my one""#);
     is("zen.exe --tray=1 --hidden-tabs hidden tray ---tray", " --tray=1 --hidden-tabs hidden tray ---tray");
     is(r#"zen.exe say \"hello --tray\" "--x --tray""#, r#" say \"hello --tray\" "--x --tray""#);
     is(r#"zen.exe --say "in the --tray of it""#, r#" --say "in the --tray of it""#);
