@@ -20,6 +20,22 @@ pub struct Process {
     pub all: Vec<Instance>,
     /// One of them has a window.
     pub window: bool,
+    /// T3's server and what runs below it: counted in, but never ended, and how much memory stays with them.
+    pub server: Vec<Instance>,
+    pub kept: u64,
+    /// It runs as administrator, or Windows does not say.
+    pub elevated: bool,
+    /// What it is made of, while its row is open.
+    pub parts: Vec<crate::programs::Part>,
+}
+impl Process {
+    /// How much memory there is again without it.
+    pub fn back(&self) -> u64 {
+        self.memory.saturating_sub(self.kept)
+    }
+    pub fn count(&self) -> usize {
+        self.all.len() + self.server.len()
+    }
 }
 /// What programs can take a lot of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +43,17 @@ pub enum By {
     Memory,
     Cpu,
     Gpu,
+}
+impl By {
+    /// Who comes first, by memory, load of the processor and of the graphics card.
+    pub fn order(self, a: (u64, f32, f32), b: (u64, f32, f32)) -> std::cmp::Ordering {
+        let first = match self {
+            By::Memory => std::cmp::Ordering::Equal,
+            By::Cpu => b.1.total_cmp(&a.1),
+            By::Gpu => b.2.total_cmp(&a.2),
+        };
+        first.then(b.0.cmp(&a.0))
+    }
 }
 #[derive(Debug, PartialEq)]
 pub struct Sample {
@@ -95,20 +122,28 @@ fn launcher(exe: &str) -> bool {
     ];
     ALL.iter().any(|l| name(exe).eq_ignore_ascii_case(l))
 }
+/// The process that started this one, if it is one of its program.
+pub(crate) fn parent<'a>(s: &'a Sample, all: &HashMap<u32, &'a Sample>) -> Option<&'a Sample> {
+    // The number of one that is gone may belong to a newer process.
+    let older = |p: &&&Sample| s.id.started != 0 && p.id.started != 0 && p.id.started <= s.id.started && !launcher(&p.exe);
+    all.get(&s.parent).filter(older).copied()
+}
 /// The process this one works for, or itself.
-fn owner<'a>(s: &'a Sample, all: &HashMap<u32, &'a Sample>, windows: &HashSet<u32>) -> &'a Sample {
-    let mut now = s;
+pub(crate) fn owner<'a>(s: &'a Sample, all: &HashMap<u32, &'a Sample>, windows: &HashSet<u32>) -> &'a Sample {
+    // `real`: the last one on the way that does not only run others.
+    let (mut now, mut real) = (s, s);
     // Whoever takes more steps than there are processes goes in circles.
     for _ in all {
         // A window of its own makes it an app, no matter who started it.
         if windows.contains(&now.id.pid) || launcher(&now.exe) {
             return now;
         }
-        // The number of one that is gone may belong to a newer process.
-        let older = |p: &&&Sample| now.id.started != 0 && p.id.started != 0 && p.id.started <= now.id.started && !launcher(&p.exe);
-        match all.get(&now.parent).filter(older) {
+        if !crate::programs::host(&now.exe) {
+            real = now;
+        }
+        match parent(now, all) {
             Some(p) => now = p,
-            None => return now,
+            None => return real,
         }
     }
     s
@@ -116,30 +151,28 @@ fn owner<'a>(s: &'a Sample, all: &HashMap<u32, &'a Sample>, windows: &HashSet<u3
 
 /// The `n` programs that take the most. `gpu`: what some processes ask of the graphics card together.
 pub fn top(samples: &[Sample], windows: &HashSet<u32>, n: usize, by: By, gpu: impl Fn(&[Instance]) -> f32) -> Vec<Process> {
-    let all: HashMap<_, _> = samples.iter().map(|s| (s.id.pid, s)).collect();
+    let family = crate::programs::Family::new(samples, windows);
     let mut apps: HashMap<String, Process> = HashMap::new();
-    for s in samples {
-        let own = owner(s, &all, windows);
+    for s in samples.iter().filter(|s| !crate::programs::system(&s.exe)) {
+        let own = family.owner(s);
         let app = apps.entry(own.exe.to_lowercase()).or_insert_with(|| Process { exe: own.exe.clone(), ..Default::default() });
         app.cpu += s.cpu;
         app.memory += s.memory;
+        if family.served(s).is_some() {
+            app.kept += s.memory;
+            app.server.push(s.id);
+            continue;
+        }
         app.window |= windows.contains(&s.id.pid);
         let at = if own.id == s.id { 0 } else { app.all.len() };
         app.all.insert(at, s.id);
     }
     let mut out: Vec<_> = apps.into_values().collect();
     if by == By::Gpu {
-        out.iter_mut().for_each(|p| p.gpu = gpu(&p.all));
+        out.iter_mut().for_each(|p| p.gpu = gpu(&[&p.all[..], &p.server].concat()));
         out.retain(|p| p.gpu > 0.0);
     }
-    out.sort_by(|a, b| {
-        let first = match by {
-            By::Memory => std::cmp::Ordering::Equal,
-            By::Cpu => b.cpu.total_cmp(&a.cpu),
-            By::Gpu => b.gpu.total_cmp(&a.gpu),
-        };
-        first.then(b.memory.cmp(&a.memory)).then_with(|| a.exe.cmp(&b.exe))
-    });
+    out.sort_by(|a, b| by.order((a.memory, a.cpu, a.gpu), (b.memory, b.cpu, b.gpu)).then_with(|| a.exe.cmp(&b.exe)));
     out.truncate(n);
     out
 }
@@ -150,7 +183,7 @@ pub fn may_end(p: &Process, windows: &str, own: &str) -> bool {
     let (exe, windows) = (p.exe.to_lowercase(), windows.to_lowercase());
     let desktop = ["explorer.exe", "applicationframehost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe"].contains(&name(&exe));
     // One without a path cannot be opened, let alone ended.
-    exe.contains('\\') && !desktop && !name(&exe).eq_ignore_ascii_case(name(own)) && (p.window || !exe.starts_with(&windows))
+    exe.contains('\\') && !desktop && !crate::programs::t3_server(&exe) && !name(&exe).eq_ignore_ascii_case(name(own)) && (p.window || !exe.starts_with(&windows))
 }
 
 #[cfg(test)]
