@@ -229,7 +229,8 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
+            let player = if playing(st).is_some() { PLAYER + 12.0 } else { 0.0 };
+            PAD * 2.0 + player + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
         }
         Quick::Wifi => 440.0,
         Quick::Bluetooth => super::peripherals::panel(st),
@@ -461,8 +462,45 @@ fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
     }
 }
 
+const PLAYER: f32 = 76.0;
+fn playing(st: &State) -> Option<&smooth_platform::media::Track> {
+    st.track.as_ref().filter(|_| st.cfg.quick.player)
+}
+fn player(ui: &mut Ui, r: Rect, t: &smooth_platform::media::Track) {
+    use smooth_platform::media::Cmd;
+    let (st, c) = (ui.st, ui.c);
+    ui.wash(r, 17.0, super::bar::music_color(st), 0.07);
+    let mut a = r.inset(12.0, 12.0);
+    let cover = a.cut_left(52.0);
+    match &st.cover {
+        Some(k) => ui.p.image(&k.1, cover, ui.shape(cover, 11.0), 1.0),
+        None => {
+            ui.plate(cover, 11.0, c.track);
+            ui.picture(&IconRef::App(t.app.clone()), cover.center(28.0, 28.0));
+        }
+    }
+    a.cut_left(12.0);
+    if t.duration > 0.0 {
+        let line = a.cut_bottom(12.0);
+        super::home::position(ui, t, rect(line.x, line.bottom() - 4.0, line.w, 3.0), line, 4.0);
+    }
+    super::home::transport_keys(ui, a.cut_right(128.0), t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+    a.cut_right(8.0);
+    let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
+    ui.text(&t.title, rect(a.x, a.cy() - 20.0, a.w, 20.0), 13.5, 600, c.text);
+    ui.text(artist, rect(a.x, a.cy(), a.w, 18.0), 12.0, 400, c.dim);
+    if let Some(act) = super::home::player_target(st, &t.app) {
+        let s = ui.spot(rect(cover.x, cover.y, a.right() - cover.x, a.h), tr("Open"), 11.0, act);
+        s.detail = t.title.clone();
+        s.glow = None;
+    }
+}
 fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    if let Some(t) = playing(st) {
+        player(ui, a.cut_top(PLAYER), t);
+        a.cut_top(12.0);
+    }
     let all = tiles(st, true);
     let mut area = a.cut_top(tiles_height(all.len(), WIDE));
     for row in all.chunks(WIDE.0) {
@@ -918,6 +956,17 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_player_is_there_only_when_asked_for_and_with_a_song() {
+        let (mut st, ctx) = (crate::ui::tests::state(), crate::ui::tests::screen(1080.0));
+        let without = size(&st, ctx, Quick::Main).1;
+        st.cfg.quick.player = true;
+        assert_eq!(size(&st, ctx, Quick::Main).1, without, "nothing to play");
+        st.track = Some(crate::state::tests::track("player", true));
+        assert_eq!(size(&st, ctx, Quick::Main).1, without + PLAYER + 12.0);
+        st.cfg.quick.player = false;
+        assert_eq!(size(&st, ctx, Quick::Main).1, without, "not asked for");
+    }
 
     #[test]
     fn every_paired_device_answers_a_click() {

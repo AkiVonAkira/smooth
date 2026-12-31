@@ -231,7 +231,7 @@ pub fn month(ui: &mut Ui) {
     calendar(ui, a, month_events(ui.st, ui.ctx).0, Some(WEEKS));
 }
 
-fn player_target(st: &State, source: &str) -> Option<Act> {
+pub(super) fn player_target(st: &State, source: &str) -> Option<Act> {
     if source.is_empty() {
         return None;
     }
@@ -326,21 +326,26 @@ fn media(ui: &mut Ui, r: Rect) {
         ui.right(&ends[1], row.cut_right(w), 11.5, 400, c.dim);
         let line = row;
         let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
-        let v = (now / t.duration) as f32;
-        ui.p.fill(bar, 2.0, c.track);
-        ui.p.fill(ui.fixed(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), bar), 2.0, tint);
-        if t.can_seek {
-            ui.p.circle(ui.fixed(rect(bar.x + bar.w * v, bar.y, 0.0, 4.0), bar).x, bar.cy(), 5.0, tint.mix(c.text, 0.3));
-            let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Seek));
-            s.role = Role::Slider;
-            s.glow = None;
-            s.value = v;
-        }
+        position(ui, t, bar, line, 5.0);
     }
     use smooth_platform::media::Cmd;
     transport_keys(ui, keys.cut_left(128.0), t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
     keys.cut_left(18.0);
     loudness(ui, keys, &t.app);
+}
+
+/// How far the song is, on `bar`. It is dragged anywhere in `hit`, which begins and ends where the bar does.
+pub(super) fn position(ui: &mut Ui, t: &smooth_platform::media::Track, bar: Rect, hit: Rect, dot: f32) {
+    let (c, tint, v) = (ui.c, music_color(ui.st), (t.now() / t.duration) as f32);
+    ui.p.fill(bar, bar.h / 2.0, c.track);
+    ui.p.fill(ui.fixed(rect(bar.x, bar.y, (bar.w * v).max(bar.h), bar.h), bar), bar.h / 2.0, tint);
+    if t.can_seek {
+        ui.p.circle(ui.fixed(rect(bar.x + bar.w * v, bar.y, 0.0, bar.h), bar).x, bar.cy(), dot, tint.mix(c.text, 0.3));
+        let s = ui.spot(hit, tr("Position"), 0.0, Act::Slide(Slide::Seek));
+        s.role = Role::Slider;
+        s.glow = None;
+        s.value = v;
+    }
 }
 
 /// The volume of the program that plays, not of the computer.

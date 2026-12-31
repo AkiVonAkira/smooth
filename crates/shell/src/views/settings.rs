@@ -416,6 +416,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "pill.music",
             "pill.cover",
             "pill.cover_softness",
+            "pill.beside",
             "pill.keys",
             "pill.progress",
             "pill.player",
@@ -457,7 +458,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.remind_minutes",
             "home.ring",
         ],
-        Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime", "quick.drives"],
+        Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime", "quick.drives", "quick.player"],
         Page::Search => &[
             "search.engine",
             "search.files",
@@ -929,8 +930,13 @@ fn pill(l: &mut List) {
         if cfg.pill.cover == Cover::Fade {
             l.amount(tr("How soft the fade is"), &percent(cfg.pill.cover_softness), cfg.pill.cover_softness / 100.0, Slide::CoverSoftness);
         }
-        l.toggle(tr("Keys for the music"), tr("Previous, pause and next while you point at the pill"), cfg.pill.keys, |c| c.pill.keys ^= true);
-        l.toggle(tr("How far the song is"), tr("A thin line at the bottom of the pill"), cfg.pill.progress, |c| c.pill.progress ^= true);
+        l.pick("Beside the song", "", picks!(cfg.pill.beside, pill.beside; "Sound waves" => Beside::Wave, "Buttons" => Beside::Buttons, "With a bar to drag" => Beside::Playback));
+        if cfg.pill.beside == Beside::Wave {
+            l.toggle(tr("Keys for the music"), tr("Previous, pause and next while you point at the pill"), cfg.pill.keys, |c| c.pill.keys ^= true);
+        }
+        if cfg.pill.beside != Beside::Playback {
+            l.toggle(tr("How far the song is"), tr("A thin line at the bottom of the pill"), cfg.pill.progress, |c| c.pill.progress ^= true);
+        }
         l.toggle(tr("The player on its own"), tr("A click on the music opens only the player instead of all of Home"), cfg.pill.player, |c| c.pill.player ^= true);
         l.toggle(tr("Lyrics"), &tr("Title and artist of what plays go to lrclib.net").replace("lrclib.net", "lrc.red, lrclib.net"), cfg.pill.lyrics, |c| c.pill.lyrics ^= true);
     }
@@ -1044,6 +1050,7 @@ fn quick(l: &mut List) {
     l.section(tr("Sliders"));
     l.toggle(tr("Show percentages"), "", st.cfg.quick.percent, |c| c.quick.percent ^= true);
     l.toggle(tr("One brightness slider for all screens"), "", st.cfg.quick.all_screens, |c| c.quick.all_screens ^= true);
+    l.toggle("Player at the top", "The song and its buttons, while there is something to play", st.cfg.quick.player, |c| c.quick.player ^= true);
     l.toggle(tr("Sound after changing the volume"), "", st.cfg.quick.chime, |c| c.quick.chime ^= true);
 }
 

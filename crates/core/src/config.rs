@@ -919,6 +919,7 @@ impl Status {
 }
 
 choice!(Cover { Thumbnail, Fade, Background });
+choice!(Beside { Wave, Buttons, Playback });
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -932,6 +933,7 @@ pub struct PillCfg {
     pub changes: bool,
     pub music: bool,
     pub cover: Cover,
+    pub beside: Beside,
     pub cover_softness: f32,
     /// Players whose music it leaves out, by the names Windows has for them.
     pub quiet: Vec<String>,
@@ -959,6 +961,7 @@ pub struct QuickCfg {
     pub chime: bool,
     /// What can be pulled out, while there is something.
     pub drives: bool,
+    pub player: bool,
 }
 
 impl QuickCfg {
@@ -1253,6 +1256,7 @@ impl Default for QuickCfg {
             all_screens: false,
             chime: false,
             drives: true,
+            player: false,
         }
     }
 }
@@ -1281,6 +1285,7 @@ impl Default for PillCfg {
             changes: false,
             music: true,
             cover: Cover::Thumbnail,
+            beside: Beside::Wave,
             cover_softness: 62.0,
             quiet: vec![],
             keys: true,

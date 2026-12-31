@@ -11,7 +11,7 @@ use smooth_core::agents::{Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{
-    Ai, AtRest, Bar, Count, Cover, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, Shows, StartButton, Status, Symbol,
+    Ai, AtRest, Bar, Beside, Count, Cover, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, Shows, StartButton, Status, Symbol,
 };
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
@@ -1272,6 +1272,27 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     };
     says(f, st, ctx, now, wide);
 }
+fn media_keys(f: &mut Flow, st: &State, t: &smooth_platform::media::Track, step: f32) {
+    let c = f.c;
+    let play = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+    let mut all = [(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev), (true, play.0, play.1, Cmd::Toggle), (t.can_next, g::NEXT, tr("Next"), Cmd::Next)];
+    if st.rtl {
+        // A song runs from left to right in every language.
+        all.reverse();
+    }
+    for (can, glyph, label, cmd) in all {
+        f.add(step, |ui, r| {
+            let r = r.center(30.0, 30.0);
+            if can {
+                ui.icon_button(r, glyph, label, Act::Media(cmd));
+            } else {
+                // It keeps its place, so that the others keep theirs.
+                ui.p.icon(glyph, r, 15.0, c.faint);
+                ui.spot(r, label, 0.0, Act::None).glow = None;
+            }
+        });
+    }
+}
 /// What comes up only for a moment stays as `wide` as what was there, as far as it can, so that the neighbours keep their places.
 fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
     let c = f.c;
@@ -1352,7 +1373,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                     f.gap(10.0);
                 }
             }
-            if cfg.progress && t.duration > 0.0 {
+            if cfg.progress && cfg.beside != Beside::Playback && t.duration > 0.0 {
                 f.add(0.0, |ui, _| {
                     // Along the straight part of the edge.
                     let a = ui.p.area();
@@ -1364,11 +1385,25 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             }
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
             let shown = w.clamp(60.0, 210.0);
-            let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor && st.cfg.pill.keys) else {
+            let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor && cfg.keys && cfg.beside == Beside::Wave) else {
+                let from = f.x;
                 if singing(st) {
                     f.add(LYRIC.min(ctx.w * 0.23), |ui, r| sung(ui, st, t, r));
                 } else {
                     f.add(shown, |ui, r| song(ui, st, t, r));
+                }
+                if cfg.beside == Beside::Playback && t.duration > 0.0 {
+                    let wide = f.x - from;
+                    f.add(0.0, |ui, _| {
+                        let h = ui.p.area().h;
+                        super::home::position(ui, t, rect(from, h - 5.5, wide, 2.5), rect(from, h - 12.0, wide, 12.0), 3.5);
+                    });
+                }
+                if cfg.beside != Beside::Wave {
+                    f.gap(8.0);
+                    media_keys(f, st, t, 30.0);
+                    f.gap(9.0);
+                    return;
                 }
                 f.gap(14.0);
                 f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
@@ -1387,24 +1422,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 f.gap(((room - 8.0 - 3.0 * step) / 2.0).max(0.0));
                 step
             };
-            let play = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-            let mut all = [(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev), (true, play.0, play.1, Cmd::Toggle), (t.can_next, g::NEXT, tr("Next"), Cmd::Next)];
-            if st.rtl {
-                // A song runs from left to right in every language.
-                all.reverse();
-            }
-            for (can, glyph, label, cmd) in all {
-                f.add(step, |ui, r| {
-                    let r = r.center(30.0, 30.0);
-                    if can {
-                        ui.icon_button(r, glyph, label, Act::Media(cmd));
-                    } else {
-                        // It keeps its place, so that the others keep theirs.
-                        ui.p.icon(glyph, r, 15.0, c.faint);
-                        ui.spot(r, label, 0.0, Act::None).glow = None;
-                    }
-                });
-            }
+            media_keys(f, st, t, step);
             f.x = keys.width;
         }
         Pill::Timer => {
