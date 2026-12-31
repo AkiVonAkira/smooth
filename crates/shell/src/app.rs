@@ -600,6 +600,9 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         wins::watch_xbox(a.link.post(Msg::Xbox));
         os::privacy::watch(a.link.post(Msg::InUse));
+        if a.st.cfg.alerts.loading {
+            os::loading::watch(a.link.post(Msg::Loading));
+        }
         if a.st.cfg.alerts.downloads {
             os::downloads::watch(a.link.post(Msg::Downloaded));
         }
@@ -1072,7 +1075,7 @@ impl App {
                 }
             }
             Tick::Steam => {
-                if self.st.cfg.bar.zone(Island::Steam).is_some() {
+                if self.st.cfg.follows_steam() {
                     jobs::steam(&self.link);
                 }
             }
@@ -1773,6 +1776,10 @@ impl App {
             Msg::Copied(c) => self.copied(c),
             Msg::Brought(all, text) => self.brought(all, text),
             Msg::Downloaded(d) => self.downloaded(d),
+            Msg::Loading(l) => {
+                st.loading = if st.cfg.alerts.loading { l } else { vec![] };
+                self.dirty |= topic::PILL;
+            }
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Unheard(id) => {
@@ -1841,13 +1848,13 @@ impl App {
             Msg::Steam(l) => {
                 if st.steam != l {
                     st.steam = l;
-                    self.dirty |= topic::STEAM;
+                    self.dirty |= topic::STEAM | topic::PILL;
                     self.see_games();
                 }
             }
             // During a download there are many of these, and one look a second is enough.
             Msg::SteamChanged => {
-                if st.cfg.bar.zone(Island::Steam).is_some() && !self.waiting(Tick::Steam) {
+                if st.cfg.follows_steam() && !self.waiting(Tick::Steam) {
                     self.after(Tick::Steam, 1000);
                 }
             }
@@ -2286,7 +2293,7 @@ impl App {
         let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
         let what = self.st.pill(s.m.id);
         if s.edge.upright() {
-            return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
+            return matches!(what, Pill::Media | Pill::Timer | Pill::Load | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
         (self.st.cfg.pill.keys && self.st.cfg.pill.beside == Beside::Wave && what == Pill::Media).then_some((s.m.id, f.rect.w))
     }
@@ -2385,7 +2392,7 @@ impl App {
 
     /// Read the library of Steam and hear of its changes, once somebody wants to see it.
     fn follow_steam(&mut self) {
-        if self.st.cfg.bar.zone(Island::Steam).is_none() {
+        if !self.st.cfg.follows_steam() {
             return;
         }
         if !std::mem::replace(&mut self.steam_watched, true) {
@@ -3668,6 +3675,14 @@ impl App {
             media::quiet(&now.pill.quiet);
             let _ = self.to.media.send(media::Cmd::Sessions);
         }
+        if was.alerts.loading != now.alerts.loading {
+            os::loading::stop();
+            self.st.loading.clear();
+            self.dirty |= topic::PILL;
+            if now.alerts.loading {
+                os::loading::watch(self.link.post(Msg::Loading));
+            }
+        }
         if was.alerts.downloads != now.alerts.downloads {
             os::downloads::stop();
             if now.alerts.downloads {
@@ -3749,7 +3764,7 @@ impl App {
             self.looks = 0;
             self.later(Tick::Stats, 0);
         }
-        if was.bar.zone(Island::Steam).is_none() && now.bar.zone(Island::Steam).is_some() {
+        if !was.follows_steam() && now.follows_steam() {
             self.follow_steam();
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.growth != now.bar.growth || was.bar.icon_size != now.bar.icon_size {

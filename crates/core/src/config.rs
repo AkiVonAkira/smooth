@@ -1078,6 +1078,7 @@ pub struct Alerts {
     pub shots: bool,
     /// So do files that were downloaded.
     pub downloads: bool,
+    pub loading: bool,
     pub muted: Vec<String>,
     /// Apps whose flashing means nothing. Their notifications still count.
     pub no_flash: Vec<String>,
@@ -1392,6 +1393,7 @@ impl Default for Alerts {
             opencode: Agents::Off,
             shots: true,
             downloads: false,
+            loading: false,
             muted: vec![],
             no_flash: vec![],
         }
@@ -1509,6 +1511,9 @@ impl Config {
     /// Without ours, those of Windows are all there is.
     pub fn hides_banners(&self) -> bool {
         self.alerts.in_pill && self.alerts.only_ours
+    }
+    pub fn follows_steam(&self) -> bool {
+        self.bar.zone(Island::Steam).is_some() || self.alerts.loading
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {

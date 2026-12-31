@@ -649,6 +649,7 @@ pub enum Pill {
     Shot,
     Code,
     Timer,
+    Load,
     Media,
     /// When it starts, and its title.
     Next(i64, String),
@@ -839,6 +840,7 @@ pub struct State {
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
     pub steam: smooth_core::steam::Library,
+    pub loading: Vec<smooth_core::downloads::Load>,
     /// The games that are being played.
     pub playing: Vec<String>,
     /// A status just chosen, what Steam's files said before, and how long to trust it: they follow a little later.
@@ -1060,6 +1062,7 @@ impl State {
             recent: vec![],
             timer: None,
             steam: Default::default(),
+            loading: vec![],
             steam_status: None,
             playing: vec![],
             lifted: None,
@@ -1549,8 +1552,12 @@ impl State {
     pub fn pill_rest(&self) -> Pill {
         if self.timer.is_some() {
             Pill::Timer
+        } else if !self.loading.is_empty() {
+            Pill::Load
         } else if self.music().is_some_and(|t| t.playing || self.keys.is_some_and(|k| k.hold)) {
             Pill::Media
+        } else if self.steam_load().is_some() {
+            Pill::Load
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
         } else if !self.busy_agents().is_empty() {
@@ -1560,6 +1567,9 @@ impl State {
         } else {
             Pill::Idle
         }
+    }
+    pub fn steam_load(&self) -> Option<(&smooth_core::steam::Game, smooth_core::steam::Load)> {
+        smooth_core::steam::current(&self.steam.games).filter(|(_, l)| self.cfg.alerts.loading && l.step != smooth_core::steam::Step::Paused)
     }
     /// Between two songs Windows reports a pause, or nothing at all, for a moment. Whether that is worth waiting for: the
     /// pill would show something else in between. `open`: somebody is looking at the button, which must answer at once.
@@ -1584,6 +1594,7 @@ impl State {
     /// What the pill of an upright bar tells in full once, and then in short. `None`: nothing, or something that says so itself.
     pub fn pill_news(&self) -> Option<String> {
         match self.pill_rest() {
+            Pill::Load => self.loading.first().map(|l| l.name.clone()).or_else(|| Some(self.steam_load()?.0.name.clone())),
             Pill::Timer => self.timer.as_ref().map(|t| format!("timer{}{}", t.focus, t.total)),
             Pill::Agents => self.busy_agents().first().map(|a| format!("{}{}", a.id, a.phase.waits())),
             Pill::Next(start, title) => Some(format!("{start}{title}")),
@@ -1873,6 +1884,24 @@ pub mod tests {
         // The same one twice says nothing.
         st.cfg.general.second_calendar = Calendar::Persian;
         assert_eq!(st.second(st.day), None);
+    }
+    #[test]
+    fn a_download_goes_before_music_but_a_game_does_not() {
+        use smooth_core::steam::{Game, Load, Step};
+        let look = os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Config::default(), look);
+        st.steam.games = vec![Game { load: Some(Load { part: 0.5, step: Step::Download }), ..Default::default() }];
+        assert!(st.pill(0) == Pill::Idle, "nobody asked for it");
+        st.cfg.alerts.loading = true;
+        assert!(st.pill(0) == Pill::Load);
+        st.track = Some(track("a", true));
+        assert!(st.pill(0) == Pill::Media);
+        st.loading = vec![smooth_core::downloads::Load { source: "Edge", name: "a.zip".into(), done: 1, total: 2, speed: 1.0 }];
+        assert!(st.pill(0) == Pill::Load);
+        st.steam.games[0].load = Some(Load { part: 0.5, step: Step::Paused });
+        st.loading.clear();
+        st.track = None;
+        assert!(st.pill(0) == Pill::Idle, "paused");
     }
     #[test]
     fn a_stale_notification_click_cannot_open_a_different_toast() {

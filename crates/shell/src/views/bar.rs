@@ -136,6 +136,35 @@ pub fn pill_width(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
     pill(&mut f, st, ctx);
     f.x.ceil()
 }
+struct Loading {
+    name: String,
+    about: String,
+    part: Option<f32>,
+    more: usize,
+    icon: Option<IconRef>,
+    act: Act,
+}
+fn loading(st: &State) -> Option<Loading> {
+    let Some(l) = st.loading.first() else {
+        let (game, l) = st.steam_load()?;
+        let icon = Some(st.steam.exe.clone()).filter(|e| !e.is_empty()).map(IconRef::File);
+        return Some(Loading { name: game.name.clone(), about: "Steam".into(), part: Some(l.part), more: 0, icon, act: Act::Url(super::steam::DOWNLOADS.into()) });
+    };
+    let app = st.apps.iter().find(|a| a.name.split(' ').any(|w| w == l.source));
+    let rest = l.left().map_or_else(|| crate::ui::bytes(l.done), |s| format!("≈ {}", countdown(s)));
+    let act = app.map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()));
+    Some(Loading { name: l.name.clone(), about: format!("{} · {rest}", l.source), part: l.part(), more: st.loading.len() - 1, icon: app.map(|a| IconRef::App(a.id.clone())), act })
+}
+fn loading_mark(f: &mut Flow, l: &Loading) {
+    let c = f.c;
+    f.add(30.0, |ui, r| {
+        ui.p.ring(r.cx(), r.cy(), 13.0, 2.5, l.part.unwrap_or(0.0), c.accent, c.track);
+        match &l.icon {
+            Some(i) => ui.picture(i, r.center(17.0, 17.0)),
+            None => ui.p.icon(g::DOWNLOAD, r, 13.0, c.accent),
+        }
+    });
+}
 pub fn pill_height(st: &State, monitor: isize) -> f32 {
     match st.pill(monitor) {
         Pill::Toast => 62.0,
@@ -257,6 +286,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
                 [a, ..] if a.by != Maker::T3 => (a.by.name().into(), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
+            Pill::Load => loading(st).map(|l| (pair(&l.name, &l.about), l.act))?,
             Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (pair(tr("Copy"), &st.code.as_ref()?.digits), Act::CopyCode),
@@ -1448,6 +1478,26 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             media_keys(f, st, t, step);
             f.x = keys.width;
         }
+        Pill::Load => {
+            let Some(l) = loading(st) else { return };
+            f.gap(10.0);
+            loading_mark(f, &l);
+            f.gap(10.0);
+            let w = f.sh.measure(&l.name, 13.0, 600, None).0.max(150.0).min(ctx.w * 0.16).ceil() + 2.0;
+            f.add(w, |ui, r| {
+                ui.text(&l.name, rect(r.x, r.cy() - 17.0, r.w, 18.0), 13.0, 600, c.text);
+                ui.text(&l.about, rect(r.x, r.cy(), r.w, 16.0), 11.5, 400, c.dim);
+            });
+            f.gap(8.0);
+            if let Some(p) = l.part {
+                f.sized(&percent(p), "100%", 13.5, 600, c.text);
+            }
+            if l.more > 0 {
+                f.gap(6.0);
+                f.text(&format!("+{}", l.more), 11.5, 600, c.dim);
+            }
+            f.gap(14.0);
+        }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
             let (time, full) = t.shown();
@@ -1664,6 +1714,12 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
             f.gap(6.0);
             f.add(18.0, |ui, r| ui.out.wave = Some((r.center(26.0, 18.0), music_color(st))));
             f.gap(9.0);
+        }
+        Pill::Load => {
+            let Some(l) = loading(st) else { return };
+            f.gap(8.0);
+            loading_mark(f, &l);
+            f.gap(8.0);
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };

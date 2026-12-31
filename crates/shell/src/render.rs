@@ -692,6 +692,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         };
                     }
                     "stopwatch" => st.timer = Some(Timer::up(Duration::from_secs(754))),
+                    "loading" => {
+                        let load = |name: &str, done, total| smooth_core::downloads::Load { source: "Edge", name: name.into(), done, total, speed: 11.4e6 };
+                        st.loading = vec![load("ubuntu-26.04-desktop-amd64.iso", 3_900_000_000, 6_200_000_000), load("notes.pdf", 100, 0)];
+                    }
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
