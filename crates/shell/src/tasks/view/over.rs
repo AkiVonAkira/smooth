@@ -164,7 +164,7 @@ fn menu(v: &mut V, menu: &Menu) {
 /// What ending `n` of the `all` processes of an app does.
 pub(super) fn asks(n: usize, all: usize, windows: bool) -> String {
     let what = if n < all { "{} of its {all} processes end. The others cannot be ended from here." } else { "All {} of its processes end with it." };
-    let then = if windows { "They belong to Windows: parts of it may stop working until you restart." } else { "What is not saved in them is lost." };
+    let then = if windows { "Without these parts, Windows may not work as it should until you restart." } else { "What is not saved in them is lost." };
     format!("{} {then}", what.replace("{}", &n.to_string()).replace("{all}", &all.to_string()))
 }
 

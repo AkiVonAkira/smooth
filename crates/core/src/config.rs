@@ -340,12 +340,23 @@ pub struct Config {
     pub tools: Tools,
     pub keys: Keys,
 }
-/// Shortcuts of Windows that are left to it unless they are asked for here.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// Shortcuts of Windows that open ours instead.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Keys {
-    /// Ctrl+Shift+Esc opens our task manager.
+    /// Ctrl+Shift+Esc opens our task manager. See [`Config::takes_tasks_key`].
     pub tasks: bool,
+}
+impl Default for Keys {
+    fn default() -> Self {
+        Self { tasks: true }
+    }
+}
+impl Config {
+    /// The shortcut starts only ours, so it stays with Windows where another task manager was chosen or ours is off.
+    pub fn takes_tasks_key(&self) -> bool {
+        self.keys.tasks && self.tools.tasks() == Tasks::Ours
+    }
 }
 
 /// Something of Windows another program can stand in for.
@@ -1702,7 +1713,10 @@ mod tests {
     #[test]
     fn our_task_manager_stands_in_unless_another_was_chosen() {
         assert_eq!(Config::default().tools.tasks(), Tasks::Ours);
-        assert!(!Config::default().keys.tasks, "Ctrl+Shift+Esc stays with Windows");
+        assert!(Config::default().takes_tasks_key() && Config::parse("[tools]\nfile_manager = 'x'").takes_tasks_key());
+        for left in ["[keys]\ntasks = false", "[tools]\nsmooth_tasks = false", "[tools]\ntask_manager = 'D:\\Tasks.exe'"] {
+            assert!(!Config::parse(left).takes_tasks_key(), "Ctrl+Shift+Esc stays with Windows: {left}");
+        }
         assert_eq!(Config::parse("[tools]\nsmooth_tasks = false").tools.tasks(), Tasks::Windows);
         let both = Config::parse("[tools]\ntask_manager = 'D:\\Tasks.exe'\nsmooth_tasks = true\n[keys]\ntasks = true");
         assert_eq!((both.tools.tasks(), both.keys.tasks), (Tasks::Chosen(r"D:\Tasks.exe".into()), true));

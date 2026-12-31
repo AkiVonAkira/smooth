@@ -84,5 +84,5 @@ fn columns_line_up_and_the_least_important_go_first() {
 fn the_question_tells_what_stays_and_what_belongs_to_windows() {
     assert_eq!(over::asks(13, 13, false), "All 13 of its processes end with it. What is not saved in them is lost.");
     let services = over::asks(8, 69, true);
-    assert!(services.starts_with("8 of its 69 processes end.") && services.contains("belong to Windows"), "{services}");
+    assert!(services.starts_with("8 of its 69 processes end.") && services.contains("Windows may not work"), "{services}");
 }

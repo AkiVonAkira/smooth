@@ -4,7 +4,7 @@
 
 - **A process of its own.** A crash in it cannot take the bar along, and nothing of it runs while it is closed. A second start brings the first to the front.
 - **Who opens it.** `Tools::tasks` in `core/src/config.rs` decides for every button, menu and search. A program chosen under Settings, General, Programs goes first, then ours, unless `tools.smooth_tasks` is off. The "…" menu of the window has the one of Windows.
-- **Ctrl+Shift+Esc** stays with Windows until `keys.tasks` is on. Our key hook takes it only while the bar runs, so without the bar Windows' own one comes.
+- **Ctrl+Shift+Esc** opens ours unless `keys.tasks` or `tools.smooth_tasks` is off or another program is chosen (`Config::takes_tasks_key`). Our key hook takes it only while the bar runs, so without the bar Windows' own one comes.
 - **Rights.** When Smooth runs as administrator, Explorer starts the window without those rights. If that fails, Windows' own one opens.
 - **The numbers.** CPU is the part of the whole processor, by time. Memory is the private working set. "Cached" is the standby list; Windows adds the few modified pages. I/O is everything a process reads and writes, files or not. A new process, or a pause of more than five seconds, begins at 0. `the_numbers_are_those_windows_has` in `platform/src/taskmgr.rs` prints ours beside the performance counters of Windows.
 - **Order.** Rows keep their place while the pointer moves over the list or a menu is open.

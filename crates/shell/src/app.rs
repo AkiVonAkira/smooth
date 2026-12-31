@@ -2337,7 +2337,7 @@ impl App {
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
-        let tasks = !self.run.trial && self.st.cfg.keys.tasks;
+        let tasks = !self.run.trial && self.st.cfg.takes_tasks_key();
         keys::TASKS.store(tasks, Relaxed);
         if win_only || alt_tab || chord || tasks || on && (g.win_key || g.media_keys || clips || locks) {
             keys::start(self.link.post(Msg::Key));
