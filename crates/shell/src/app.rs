@@ -136,6 +136,7 @@ pub enum Tick {
     Agents,
     /// Has somebody else changed the settings file?
     Reread,
+    Steam,
     /// Is there a new version?
     Update,
     /// What an update has left behind can go.
@@ -415,6 +416,8 @@ pub struct App {
     /// When the settings file was written that we know.
     config_at: Option<SystemTime>,
     devices: Devices,
+    /// Whether somebody listens to the changes of Steam already.
+    steam_watched: bool,
     /// About updates, from one run to the next.
     memory: Memory,
     quit: bool,
@@ -576,6 +579,7 @@ impl App {
             apps_again: vec![],
             config_at,
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
+            steam_watched: false,
             memory: store::load(&crate::update::memory_file()),
             quit: false,
         };
@@ -607,6 +611,7 @@ impl App {
         a.refresh_apps();
         os::wallpaper::watch(a.link.post(|()| Msg::DesktopChanged));
         os::wallpaper_engine::watch(a.link.post(|()| Msg::DesktopChanged));
+        a.follow_steam();
         a.wallpaper();
         a.power();
         let now = Instant::now();
@@ -1064,6 +1069,11 @@ impl App {
                 self.refresh_apps();
                 if let Some(ms) = self.apps_again.pop() {
                     self.after(Tick::Apps, ms);
+                }
+            }
+            Tick::Steam => {
+                if self.st.cfg.bar.zone(Island::Steam).is_some() {
+                    jobs::steam(&self.link);
                 }
             }
             Tick::Files => {
@@ -1828,6 +1838,19 @@ impl App {
             }
             // Whoever writes may not be done yet.
             Msg::DataChanged => self.after(Tick::Reread, 300),
+            Msg::Steam(l) => {
+                if st.steam != l {
+                    st.steam = l;
+                    self.dirty |= topic::STEAM;
+                    self.see_games();
+                }
+            }
+            // During a download there are many of these, and one look a second is enough.
+            Msg::SteamChanged => {
+                if st.cfg.bar.zone(Island::Steam).is_some() && !self.waiting(Tick::Steam) {
+                    self.after(Tick::Steam, 1000);
+                }
+            }
             Msg::AppsChanged => {
                 self.apps_changed(1200);
             }
@@ -2360,6 +2383,16 @@ impl App {
         }
     }
 
+    /// Read the library of Steam and hear of its changes, once somebody wants to see it.
+    fn follow_steam(&mut self) {
+        if self.st.cfg.bar.zone(Island::Steam).is_none() {
+            return;
+        }
+        if !std::mem::replace(&mut self.steam_watched, true) {
+            os::steam::watch(self.link.post(|()| Msg::SteamChanged));
+        }
+        self.after(Tick::Steam, 0);
+    }
     pub fn refresh_apps(&mut self) {
         if self.apps_at.is_none_or(|t| t.elapsed().as_secs() > 600) {
             self.apps_at = Some(Instant::now());
@@ -2419,6 +2452,16 @@ impl App {
             c.bar.set_pins(on.as_deref(), pins);
             c.bar.hidden_apps.retain(|h| !ids.contains(h));
         });
+    }
+
+    /// Which games are being played now.
+    fn see_games(&mut self) {
+        let exes: Vec<&str> = self.st.wins.iter().map(|w| w.exe.as_str()).collect();
+        let playing = self.st.steam.playing(&exes);
+        if playing != self.st.playing {
+            self.st.playing = playing;
+            self.dirty |= topic::STEAM;
+        }
     }
 
     /// Read the list of windows and match them with apps.
@@ -2501,6 +2544,7 @@ impl App {
                 self.unlist(h);
             }
         }
+        self.see_games();
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
@@ -2890,6 +2934,11 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link, self.st.cfg.bar.wallpaper_engine),
+            What::Widget(Island::Steam) => {
+                // Steam may have fetched a cover since it was looked for.
+                self.st.icons.borrow_mut().retain(|k, b| b.is_some() || !crate::icons::of_game(k));
+                self.after(Tick::Steam, 0);
+            }
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
@@ -3699,6 +3748,9 @@ impl App {
         if [Island::Disk, Island::Gpu].into_iter().any(|i| shows(&now, i).is_some() && shows(&now, i) != shows(&was, i)) {
             self.looks = 0;
             self.later(Tick::Stats, 0);
+        }
+        if was.bar.zone(Island::Steam).is_none() && now.bar.zone(Island::Steam).is_some() {
+            self.follow_steam();
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.growth != now.bar.growth || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);

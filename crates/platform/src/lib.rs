@@ -41,6 +41,7 @@ pub mod signin;
 pub mod sources;
 pub mod sqlite;
 pub mod stats;
+pub mod steam;
 pub mod taskbar;
 pub mod tools;
 pub mod tray;

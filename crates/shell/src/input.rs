@@ -16,7 +16,7 @@ use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
 use smooth_core::i18n::{plural, tr};
-use smooth_core::layout::{drop_at, drop_index, move_item, Item, Seat};
+use smooth_core::layout::{drop_at, drop_index, drop_place, move_item, rearrange, Item, Seat};
 use smooth_core::start::{Drag, Target, Tile};
 use smooth_core::{rect, Rect};
 use smooth_platform::{apps, audio, clipboard, keys, util, wins};
@@ -65,6 +65,8 @@ pub enum Grab {
     Rim(Island, f32, f32),
     /// An island being moved, and how far from its middle it is held.
     Island(Island, f32),
+    /// A game being moved in the Steam panel.
+    Game(String, isize, Slot),
     /// A window hanging on the pointer by its picture.
     Window,
     /// Pressed beside the switcher, which is gone. Whoever lies there is not to get the release alone.
@@ -245,6 +247,15 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, at);
                     }
+                    (_, Some(id)) if far > APP_DRAG && self.panel() == Some(&What::Widget(Island::Steam)) => {
+                        let (slot, place) = (*slot, *place);
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        // The highlight would stay behind.
+                        self.point(n, None);
+                        self.grab = Grab::Game(id, h, slot);
+                        self.drag_game(n, x, y);
+                    }
                     (slot, Some(key)) if far > APP_DRAG && *slot != Slot::Bar(Island::Apps) && !self.st.cfg.bar.locked => {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
@@ -291,6 +302,7 @@ impl App {
                 let (f, slot) = (*f, *slot);
                 self.place_caret(n, slot, f, x, true);
             }
+            Grab::Game(..) => self.drag_game(n, x, y),
             Grab::Scroll(slot, d) => {
                 let (slot, d) = (*slot, *d);
                 self.scroll_to(n, slot, y - d);
@@ -478,7 +490,7 @@ impl App {
         // Another surface than before: that one loses its highlight.
         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
             if let Some(k) = self.index(w) {
-                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
+                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, &s.what.clone(), None));
                 if let Slot::Bar(i) = slot {
                     self.screens[k].lift(i, false, self.motion);
                 }
@@ -488,7 +500,7 @@ impl App {
             }
         }
         if let Some((_, slot, place)) = hit {
-            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, &s.what.clone(), place));
             if let (Slot::Bar(i), true) = (slot, was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
                 self.screens[n].lift(i, true, self.motion);
             }
@@ -920,6 +932,7 @@ impl App {
                     }
                 }
             }
+            Grab::Game(_, win, slot) => self.drop_game(win, slot),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -959,6 +972,7 @@ impl App {
                     self.point(n, None);
                 }
             }
+            Grab::Game(_, win, slot) => self.drop_game(win, slot),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -1192,6 +1206,52 @@ impl App {
         }
         if let Some(to) = d.to {
             self.move_pin(d.id, d.from, to, Some(d.order));
+        }
+    }
+    fn drag_game(&mut self, n: usize, x: f32, y: f32) {
+        let Grab::Game(id, _, slot) = &self.grab else { return };
+        let (id, slot) = (id.clone(), *slot);
+        let scale = self.screens[n].scale;
+        let held = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+            let (x, y) = (x - s.rect.x, y - s.rect.y);
+            // The view puts it under the pointer first; from then on it is led by hand.
+            if s.page.out.sprites.iter().any(|p| p.key == id) {
+                let _ = s.page.carry_free(&id, x, y, scale);
+            }
+            // At the edge of the list the rest of it comes into view.
+            if let Some(a) = s.page.list_area() {
+                let by = if y < a.y + 24.0 {
+                    -16.0
+                } else if y > a.bottom() - 24.0 {
+                    16.0
+                } else {
+                    0.0
+                };
+                if by != 0.0 {
+                    let _ = s.page.finger(cx, &s.what.clone(), None, crate::surface::Pull::By(by));
+                }
+            }
+            (x, y)
+        });
+        // The panel may have been closed in the meantime.
+        let Some((px, py)) = held else { return };
+        if self.st.lifted.is_none() {
+            self.st.lifted = Some((id.clone(), px, py));
+            self.dirty |= topic::STEAM;
+        }
+        let Some(s) = self.screens[n].surface(slot) else { return };
+        let all = s.page.order().into_iter().filter_map(|p| Some((s.page.spot(p)?.drag.clone()?, s.page.place(p)?.center_point())));
+        let (ids, centres): (Vec<String>, Vec<_>) = all.unzip();
+        let Some(from) = ids.iter().position(|i| *i == id) else { return };
+        if let Some(to) = drop_place(&centres, px, py).filter(|to| *to != from) {
+            self.set(|c| rearrange(&mut c.steam.order, &ids, from, to));
+        }
+    }
+    fn drop_game(&mut self, win: isize, slot: Slot) {
+        self.st.lifted = None;
+        self.dirty |= topic::STEAM;
+        if let Some(n) = self.index(win) {
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.page.held = None);
         }
     }
     /// Can this island be dragged now? The settings may stay open meanwhile: they are what says that it can.
@@ -1913,7 +1973,7 @@ impl App {
                 let hit = self.screens[n].hit(&self.st, x, y).map(|(s, p)| (w, s, p));
                 if hit == over {
                     if let Some((_, slot, place)) = over {
-                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, &s.what.clone(), place));
                     }
                 } else {
                     self.point(n, Some((x, y)));

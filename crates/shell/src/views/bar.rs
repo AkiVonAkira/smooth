@@ -241,6 +241,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
             _ => resting(st),
         },
+        Island::Steam => super::steam::detail(st),
         _ => String::new(),
     }
 }
@@ -271,6 +272,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Steam => w("Steam"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
     }
@@ -937,6 +939,27 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
+        }
+        Island::Steam => {
+            f.add(22.0, super::steam::mark);
+            f.gap(8.0);
+            let game = super::steam::playing(st);
+            if let Some(g) = game {
+                // Some names are as long as the bar.
+                let w = (f.sh.measure(&g.name, 13.0, 600, None).0.ceil() + 1.0).min(150.0);
+                f.add(w, |ui, r| ui.text(&g.name, r, 13.0, 600, c.text));
+            }
+            match smooth_core::steam::current(&st.steam.games) {
+                Some((_, l)) => {
+                    f.gap(if game.is_some() { 10.0 } else { 0.0 });
+                    let col = if l.step == smooth_core::steam::Step::Paused { c.dim } else { c.accent };
+                    f.add(18.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 7.5, 2.6, l.part, col, c.track));
+                    f.gap(6.0);
+                    f.sized(&percent(l.part), "88%", 13.0, 600, c.text);
+                }
+                None if game.is_none() => f.text("Steam", 13.0, 600, c.text),
+                None => {}
+            }
         }
         Island::Wallpaper => {
             f.x = 5.0;

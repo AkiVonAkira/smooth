@@ -41,6 +41,7 @@ pub mod signin;
 pub mod start;
 pub mod stash;
 pub mod stats;
+pub mod steam;
 pub mod store;
 pub mod tasks;
 pub mod toast;

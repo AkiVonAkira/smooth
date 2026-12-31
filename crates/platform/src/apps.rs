@@ -9,7 +9,9 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::DeleteObject;
 use windows::Win32::Storage::EnhancedStorage::*;
-use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME};
+use windows::Win32::Storage::FileSystem::{
+    FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+};
 use windows::Win32::Storage::Packaging::Appx::{GetStagedPackageOrigin, PackageOrigin, PackageOrigin_Inbox};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
@@ -754,26 +756,32 @@ pub fn write_link(at: &Path, exe: &str, args: &str, about: &str) -> Result<()> {
     }
 }
 
-enum Source {
+const NAMES: FILE_NOTIFY_CHANGE = FILE_NOTIFY_CHANGE(FILE_NOTIFY_CHANGE_FILE_NAME.0 | FILE_NOTIFY_CHANGE_DIR_NAME.0);
+/// Something Windows tells about when it changes.
+pub(crate) enum Source {
     Dir(HANDLE),
     /// Files come and go there all day, so only the shortcuts among them are news.
     Desktop(HANDLE, PathBuf, Vec<PathBuf>),
     Reg(HKEY, HANDLE),
 }
 impl Source {
-    fn dir(path: &Path, subtree: bool) -> Option<Source> {
-        Source::changes(path, subtree).map(Source::Dir)
+    pub(crate) fn dir(path: &Path, subtree: bool) -> Option<Source> {
+        Source::changes(path, subtree, NAMES).map(Source::Dir)
     }
     fn desktop(path: PathBuf) -> Option<Source> {
-        let h = Source::changes(&path, false)?;
+        let h = Source::changes(&path, false, NAMES)?;
         let there = shortcuts(&path);
         Some(Source::Desktop(h, path, there))
     }
-    fn changes(path: &Path, subtree: bool) -> Option<HANDLE> {
-        let h = unsafe { FindFirstChangeNotificationW(&HSTRING::from(path.as_os_str()), subtree, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME) }.ok()?;
+    /// Also when a file right in the folder is written.
+    pub(crate) fn writes(path: &Path) -> Option<Source> {
+        Source::changes(path, false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE).map(Source::Dir)
+    }
+    fn changes(path: &Path, subtree: bool, what: FILE_NOTIFY_CHANGE) -> Option<HANDLE> {
+        let h = unsafe { FindFirstChangeNotificationW(&HSTRING::from(path.as_os_str()), subtree, what) }.ok()?;
         (!h.is_invalid()).then_some(h)
     }
-    fn reg(root: HKEY, path: &str) -> Option<Source> {
+    pub(crate) fn reg(root: HKEY, path: &str) -> Option<Source> {
         unsafe {
             let mut key = HKEY::default();
             RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_NOTIFY | KEY_READ, &mut key).ok().ok()?;
@@ -829,7 +837,7 @@ fn steam_dirs() -> Vec<PathBuf> {
     steam_libs().into_iter().map(|l| l.join("steamapps")).filter(|d| d.is_dir()).take(8).collect()
 }
 
-fn wait_loop(mut sources: Vec<Source>, stop: Option<HANDLE>, post: Post<()>) {
+pub(crate) fn wait_loop(mut sources: Vec<Source>, stop: Option<HANDLE>, post: Post<()>) {
     while !sources.is_empty() {
         let mut handles: Vec<HANDLE> = sources.iter().map(Source::handle).collect();
         if let Some(s) = stop {

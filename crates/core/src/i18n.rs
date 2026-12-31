@@ -566,6 +566,13 @@ pub fn span(secs: i64) -> String {
 pub fn hours(secs: i64) -> String {
     duration_units(format!("{}h", secs / 3600))
 }
+/// `186 h`, and below ten hours `4 h 13 min`: how long something took altogether.
+pub fn played(minutes: u64) -> String {
+    if minutes < 600 {
+        return span(minutes as i64 * 60);
+    }
+    duration_units(format!("{}h", minutes / 60))
+}
 pub fn exact(secs: i64) -> String {
     duration_units(crate::date::exact(secs))
 }

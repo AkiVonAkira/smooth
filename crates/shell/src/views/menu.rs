@@ -158,6 +158,47 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let (name, glyph, act) = cmd.command();
             vec![says(QUESTION, format!("{}?", tr(name))), None, bad(glyph, tr(name), act), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
+        Menu::Game(id) => {
+            let Some(game) = st.steam.games.iter().find(|x| x.id == *id) else { return vec![] };
+            let app = super::steam::app(id);
+            let [_, pins, _] = search::with_app(st, &app);
+            let mut v = vec![if st.playing.contains(id) {
+                i(g::PLAY, "Back to the game", Act::Game(id.clone()))
+            } else if game.installed {
+                i(g::PLAY, "Start the game", Act::Launch(app))
+            } else {
+                i(g::DOWNLOAD, tr("Downloads"), Act::Url(super::steam::DOWNLOADS.into()))
+            }];
+            // Steam knows little about what comes from elsewhere, and Start knows it by another name.
+            let own = game.added.is_none();
+            if own {
+                v.push(i(g::GLOBE, "Store page", Act::Url(format!("steam://store/{id}"))));
+            }
+            if !game.dir.is_empty() {
+                v.push(i(g::FOLDER, "Game files", Act::Url(game.dir.clone())));
+            }
+            if own {
+                v.push(i(g::SETTINGS, "Properties in Steam", Act::Url(format!("steam://gameproperties/{id}"))));
+                v.push(None);
+                v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            }
+            v.push(None);
+            let k = id.clone();
+            v.push(i(g::HIDE, "Hide from this panel", Act::Set(std::rc::Rc::new(move |c| c.steam.hidden.push(k.clone())))));
+            if own {
+                // Steam asks by itself.
+                v.push(bad(g::DELETE, tr("Uninstall…"), Act::Url(format!("steam://uninstall/{id}"))));
+            }
+            v
+        }
+        Menu::Status => {
+            use smooth_core::steam::Status;
+            let now = super::steam::status(st);
+            let mut v: Vec<_> =
+                [Status::Online, Status::Away, Status::Invisible, Status::Offline].map(|s| i(if now == Some(s) { g::CHECK } else { NONE }, super::steam::status_name(s), Act::SteamStatus(s))).into();
+            v.extend([None, i(g::PERSON, "Friends", Act::Url(super::steam::FRIENDS.into()))]);
+            v
+        }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.
             let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false, key: None };

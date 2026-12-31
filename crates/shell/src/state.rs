@@ -86,6 +86,10 @@ pub enum Menu {
     StartFolder(u32),
     /// The letters all apps begin with.
     Letters,
+    /// A game in the Steam panel, by its number.
+    Game(String),
+    /// What friends see.
+    Status,
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     Confirm(Confirm),
@@ -441,6 +445,10 @@ pub enum Act {
     Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,
+    /// Go back to a game that is running.
+    Game(String),
+    /// Change what friends on Steam see.
+    SteamStatus(smooth_core::steam::Status),
     Update,
     ColorPicker,
     OpenSoundSettings,
@@ -830,6 +838,13 @@ pub struct State {
     pub wall_recent: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
+    pub steam: smooth_core::steam::Library,
+    /// The games that are being played.
+    pub playing: Vec<String>,
+    /// A status just chosen, what Steam's files said before, and how long to trust it: they follow a little later.
+    pub steam_status: Option<(smooth_core::steam::Status, Option<smooth_core::steam::Status>, Instant)>,
+    /// The game that is being moved to another place, and where in the panel it was picked up.
+    pub lifted: Option<(String, f32, f32)>,
 
     // The interface itself.
     pub tab: Tab,
@@ -1044,6 +1059,10 @@ impl State {
             wall_recent: vec![],
             recent: vec![],
             timer: None,
+            steam: Default::default(),
+            steam_status: None,
+            playing: vec![],
+            lifted: None,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,

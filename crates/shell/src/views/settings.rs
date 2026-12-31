@@ -333,6 +333,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Steam => "Steam",
     }
 }
 
@@ -833,6 +834,15 @@ fn islands(l: &mut List) {
         }
         if i == Island::Desktops && now.is_some() {
             l.pick(tr("On the desktops island"), "", picks!(cfg.bar.desktops, bar.desktops; tr("Dots") => Desks::Dots, tr("Numbers") => Desks::Numbers));
+        }
+        if i == Island::Steam && now.is_some() {
+            l.toggle("Only favourites", "Only the games you marked as favourites in Steam", cfg.steam.favourites_only, |c| c.steam.favourites_only ^= true);
+            l.toggle("Recently played", "A row below the other games", cfg.steam.recent, |c| c.steam.recent ^= true);
+            l.toggle("Show my status", "", cfg.steam.status, |c| c.steam.status ^= true);
+            for g in st.steam.games.iter().filter(|g| cfg.steam.hidden.contains(&g.id)) {
+                let k = g.id.clone();
+                l.button(&g.name, "Hidden from the Steam panel", tr("Show again"), Act::Set(Rc::new(move |c| c.steam.hidden.retain(|x| *x != k))));
+            }
         }
         if i == Island::Wallpaper && now.is_some() {
             l.toggle("Wallpaper Engine", tr("Show Wallpaper Engine projects in the Wallpaper menu"), cfg.bar.wallpaper_engine, |c| c.bar.wallpaper_engine ^= true);
