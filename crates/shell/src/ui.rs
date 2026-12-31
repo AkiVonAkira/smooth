@@ -1,6 +1,7 @@
 //! The controls. A view is a function that draws itself and says what can be clicked;
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
+use smooth_compose::parts::Sung;
 use smooth_compose::reading::starts_rtl;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
@@ -260,6 +261,8 @@ pub struct Out {
     pub verse: Option<(Rect, String, TextStyle)>,
     /// A place that fills up while it is held, and its corners.
     pub hold: Option<(Rect, f32)>,
+    /// How its words light up.
+    pub sung: Option<Sung>,
     /// What belongs in the middle of the scrolled part.
     pub centre: Option<Rect>,
     /// Text fields: where the text starts, how wide it is, its size.

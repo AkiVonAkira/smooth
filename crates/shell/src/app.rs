@@ -433,7 +433,8 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
 }
 /// What a song is remembered by.
 fn song_key(t: &media::Track) -> String {
-    format!("{}\n{}", t.title, t.artist)
+    // Two recordings of one song have the same name.
+    format!("{}\n{}\n{}", t.title, t.artist, t.duration.round())
 }
 
 /// The names of the apps that share a program with others, for `tasks::match_window`.
@@ -2198,7 +2199,7 @@ impl App {
         if wish != self.wish {
             self.cancel(Tick::Lyrics);
             if !wish.is_empty() {
-                self.after(Tick::Lyrics, 1200);
+                self.after(Tick::Lyrics, 600);
             }
             self.wish = wish;
         }
@@ -2212,12 +2213,13 @@ impl App {
         let key = std::mem::take(&mut self.wish);
         let Some(t) = self.st.music().filter(|t| song_key(t) == key) else { return };
         let url = lyrics::address(&t.title, &t.artist, t.duration);
+        let song = (t.title.clone(), t.artist.clone(), t.duration);
         if self.songs.len() > 200 {
             self.songs.clear();
         }
         self.songs.insert(key.clone(), if url.is_some() { None } else { Some(vec![]) });
         if let Some(url) = url {
-            jobs::songs(&self.link, key, url);
+            jobs::songs(&self.link, key, song, url);
         }
         self.lyrics();
     }
