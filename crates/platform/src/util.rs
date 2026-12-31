@@ -473,6 +473,37 @@ pub fn system(name: &str) -> String {
     unsafe { GetSystemDirectoryW(Some(&mut b)) };
     format!("{}\\{name}", text(&b))
 }
+/// The Task Manager of Windows. Whatever opens it goes through `Tools::tasks`, which may want another one.
+pub fn task_manager() -> String {
+    system("taskmgr.exe")
+}
+/// Starts ours: this program with `--tasks`, which only brings it to the front if it is open. When this one runs as
+/// administrator, ours is started by Explorer, without those rights: its box for running something would hand them on to
+/// whatever is started there. `false` when that did not work; then the one of Windows is better than one with rights
+/// nobody asked for.
+pub fn smooth_tasks() -> bool {
+    let Ok(me) = std::env::current_exe() else { return false };
+    let me = me.to_string_lossy().into_owned();
+    if crate::wins::elevated(std::process::id()) {
+        as_user(&me, "--tasks").is_ok()
+    } else {
+        run(&me, "--tasks", false)
+    }
+}
+/// Has the desktop of Explorer start a program, as Raymond Chen describes in "How can I launch an unelevated process from
+/// my elevated process?". Needs COM on this thread.
+fn as_user(file: &str, args: &str) -> Result<()> {
+    use windows::Win32::System::Variant::VARIANT;
+    unsafe {
+        let all: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+        let (desk, root, mut h) = (VARIANT::from(CSIDL_DESKTOP as i32), VARIANT::default(), 0i32);
+        let found = all.FindWindowSW(&desk, &root, SWC_DESKTOP, &mut h, SWFO_NEEDDISPATCH)?;
+        let browser: IShellBrowser = found.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
+        let view: IShellFolderViewDual = browser.QueryActiveShellView()?.GetItemObject(SVGIO_BACKGROUND)?;
+        let shell: IShellDispatch2 = view.Application()?.cast()?;
+        shell.ShellExecute(&BSTR::from(file), &VARIANT::from(args), &VARIANT::from(""), &VARIANT::from("open"), &VARIANT::from(SW_SHOWNORMAL.0))
+    }
+}
 /// Explorer is the one that lies elsewhere.
 pub fn explorer() -> String {
     let mut b = [0u16; 260];

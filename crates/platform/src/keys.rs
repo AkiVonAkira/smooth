@@ -44,6 +44,8 @@ pub enum Key {
     Lock(bool, bool),
     /// A shortcut that belongs to Windows, but Windows did not get to see it. With Shift?
     Native(u16, bool),
+    /// Ctrl+Shift+Esc. The hook starts our task manager itself, so it comes also while the rest of the shell hangs.
+    Tasks,
 }
 
 /// Handle standalone Win while leaving Win combinations to Windows.
@@ -56,6 +58,7 @@ pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static SAME_APP: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+pub static TASKS: AtomicBool = AtomicBool::new(false);
 static CLIPS_CHORD: AtomicU32 = AtomicU32::new(0);
 
 pub fn clips_chord(text: &str) -> Option<u32> {
@@ -261,6 +264,7 @@ struct On {
     volume: bool,
     clips: bool,
     chord: u32,
+    tasks: bool,
     search: bool,
     notes: bool,
     switching: bool,
@@ -443,6 +447,9 @@ impl Machine {
             // Its release alone may belong to a press from before Alt.
             self.alt_kept |= down;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::SwitchApp(self.shift)) };
+        }
+        if on.tasks && v == VK_ESCAPE && self.shift && !self.win && !self.alt && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
+            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Tasks) };
         }
         // Ctrl+Esc is the standard Windows fallback for Start; Ctrl+Shift+Esc stays Task Manager.
         if (on.win || on.win_only) && !on.their_start && v == VK_ESCAPE && !self.win && !self.alt && !self.shift && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
@@ -651,6 +658,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
                     chord: CLIPS_CHORD.load(Relaxed),
+                    tasks: TASKS.load(Relaxed),
                     search: SEARCH.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
@@ -702,7 +710,13 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 if v.mask {
                     mask_key();
                 }
-                if let Some(key) = v.key {
+                if v.key == Some(Key::Tasks) {
+                    crate::util::thread("tasks", || {
+                        if !crate::util::smooth_tasks() {
+                            crate::util::open(&crate::util::task_manager());
+                        }
+                    });
+                } else if let Some(key) = v.key {
                     // Before the shell gets to it, so the next key already goes to the switcher.
                     if matches!(key, Key::Switch(_) | Key::SwitchApp(_)) {
                         SWITCHING.store(true, Relaxed);
@@ -819,6 +833,7 @@ mod tests {
         volume: true,
         clips: true,
         chord: 0,
+        tasks: false,
         search: true,
         notes: true,
         switching: false,
@@ -1271,6 +1286,24 @@ mod tests {
         assert!(v.iter().all(|v| *v == Verdict::default()));
         let v = run(&mut Machine::default(), &On { win: false, ..ALL }, &[(CTRL, true), (ESC, true), (ESC, false), (CTRL, false)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
+    fn ctrl_shift_esc_opens_our_task_manager_only_when_asked() {
+        const ESC: u16 = VK_ESCAPE.0;
+        let ours = On { tasks: true, ..ALL };
+        for (ctrl, shift) in [(VK_LCONTROL.0, VK_LSHIFT.0), (VK_RCONTROL.0, VK_RSHIFT.0)] {
+            let v = run(&mut Machine::default(), &ours, &[(ctrl, true), (shift, true), (ESC, true), (ESC, true), (ESC, false), (shift, false), (ctrl, false)]);
+            assert_eq!(v[2], Verdict { swallow: true, mask: false, key: Some(Key::Tasks) });
+            assert_eq!(v[3], Verdict { swallow: true, ..Default::default() }, "holding the key opens it once");
+            assert!(v[4].swallow && !v[5].swallow && !v[6].swallow);
+        }
+        // Ctrl+Esc stays Start, Shift+Esc and Ctrl+Alt+Shift+Esc belong to others.
+        let v = run(&mut Machine::default(), &ours, &[(VK_LCONTROL.0, true), (ESC, true), (ESC, false)]);
+        assert_eq!(v[1].key, Some(Key::Win));
+        let v = run(&mut Machine::default(), &ours, &[(VK_LSHIFT.0, true), (ESC, true), (ESC, false)]);
+        assert!(v.iter().all(|v| *v == Verdict::default()));
+        let v = run(&mut Machine::default(), &ours, &[(VK_LCONTROL.0, true), (VK_LMENU.0, true), (VK_LSHIFT.0, true), (ESC, true)]);
+        assert!(v[3].key.is_none() && !v[3].swallow);
     }
     #[test]
     fn ctrl_win_in_either_order_emits_no_mask_or_key() {

@@ -80,6 +80,8 @@ pub struct Model {
     pub active: bool,
     /// The graphs and the list stand still.
     pub paused: bool,
+    /// Blurred glass is behind the window, so the ground is its tint. Never in a contrast theme.
+    pub glass: bool,
     pub pal: Option<Palette>,
     pub rtl: bool,
 }

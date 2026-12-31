@@ -350,6 +350,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "general.replace_taskbar",
             "games.step_aside",
             "tools.task_manager",
+            "tools.smooth_tasks",
             "tools.file_manager",
             "tools.settings",
         ],
@@ -504,7 +505,9 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.downloads",
             "alerts.loading",
         ],
-        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.clips_chord", "general.clips_at_caret", "general.search_key", "switcher.same_app"],
+        Page::Keys => {
+            &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.clips_chord", "general.clips_at_caret", "general.search_key", "switcher.same_app", "keys.tasks"]
+        }
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.style", "ai.order", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
@@ -581,9 +584,14 @@ fn general(l: &mut List) {
 fn stand_ins(l: &mut List) {
     l.section(tr("Programs"));
     for (t, title) in [(Tool::TaskManager, tr("Task Manager")), (Tool::Files, tr("File manager")), (Tool::Settings, tr("Windows settings"))] {
+        let ours = t == Tool::TaskManager && l.ui.st.cfg.tools.smooth_tasks;
         match l.ui.st.cfg.tools.chosen(t) {
             Some(p) => l.button(title, p, tr("Reset"), Act::Set(Rc::new(move |c| c.tools.slot(t).clear()))),
+            None if ours => l.button(title, tr("The one of Smooth"), tr("Choose"), Act::ChooseTool(t)),
             None => l.button(title, tr("The one that comes with Windows"), tr("Choose"), Act::ChooseTool(t)),
+        }
+        if t == Tool::TaskManager && l.ui.st.cfg.tools.chosen(t).is_none() {
+            l.toggle(tr("Smooth's own Task Manager"), tr("Opens instead of that of Windows. Its menu still has the one of Windows"), ours, |c| c.tools.smooth_tasks ^= true);
         }
     }
 }
@@ -1241,6 +1249,7 @@ fn keys(l: &mut List) {
     if cfg.general.win_key {
         l.toggle("Win+S", tr("Opens this search. Switched off, that of Windows"), cfg.general.search_key, |c| c.general.search_key ^= true);
     }
+    l.toggle("Ctrl+Shift+Esc", tr("Opens the Task Manager of Smooth. While Smooth is not running, that of Windows comes"), cfg.keys.tasks, |c| c.keys.tasks ^= true);
     l.section(tr("All shortcuts"));
     for (k, t) in [
         ("Win", tr("Start and search")),

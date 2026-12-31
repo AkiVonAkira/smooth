@@ -115,7 +115,7 @@ pub struct Wheel {
     pub fine: bool,
 }
 impl Wheel {
-    fn new(delta: i32) -> Self {
+    pub(crate) fn new(delta: i32) -> Self {
         // Some touchpads pass for a mouse, but those do not keep to whole notches.
         let mut from = INPUT_MESSAGE_SOURCE::default();
         let touchpad = unsafe { GetCurrentInputMessageSource(&mut from).is_ok() } && from.deviceType == IMDT_TOUCHPAD;

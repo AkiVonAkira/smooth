@@ -35,6 +35,9 @@ pub struct At {
 pub fn launch(tools: &Tools, target: &str) {
     vault::lend(target);
     if let Some((t, words)) = Tool::of(target, std::path::Path::new(target).is_dir()) {
+        if t == Tool::TaskManager && tools.tasks() == smooth_core::config::Tasks::Ours && util::smooth_tasks() {
+            return;
+        }
         // One that is gone leaves the work to Windows again.
         if let Some(p) = tools.chosen(t).filter(|p| std::path::Path::new(p).is_file()) {
             util::run(p, &words, false);

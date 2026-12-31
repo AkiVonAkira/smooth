@@ -338,6 +338,14 @@ pub struct Config {
     pub feeds: Feeds,
     pub ai: Ai,
     pub tools: Tools,
+    pub keys: Keys,
+}
+/// Shortcuts of Windows that are left to it unless they are asked for here.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Keys {
+    /// Ctrl+Shift+Esc opens our task manager.
+    pub tasks: bool,
 }
 
 /// Something of Windows another program can stand in for.
@@ -348,15 +356,36 @@ pub enum Tool {
     Settings,
 }
 /// Those programs. Empty is the one of Windows.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tools {
     pub task_manager: String,
     pub file_manager: String,
     /// Gets the address of the page, such as `ms-settings:display`.
     pub settings: String,
+    /// Where nothing is chosen for `task_manager`, ours (`smooth --tasks`) stands in for that of Windows.
+    pub smooth_tasks: bool,
+}
+impl Default for Tools {
+    fn default() -> Self {
+        Self { task_manager: String::new(), file_manager: String::new(), settings: String::new(), smooth_tasks: true }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tasks {
+    Chosen(String),
+    Ours,
+    Windows,
 }
 impl Tools {
+    /// A program that was chosen wins over ours, and ours over that of Windows.
+    pub fn tasks(&self) -> Tasks {
+        match self.chosen(Tool::TaskManager) {
+            Some(p) => Tasks::Chosen(p.into()),
+            None if self.smooth_tasks => Tasks::Ours,
+            None => Tasks::Windows,
+        }
+    }
     pub fn slot(&mut self, t: Tool) -> &mut String {
         match t {
             Tool::TaskManager => &mut self.task_manager,
@@ -1493,6 +1522,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             tools: section(&t, "tools"),
+            keys: section(&t, "keys"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
@@ -1668,6 +1698,15 @@ mod tests {
         *c.tools.slot(Tool::Settings) = r"D:\Set.exe".into();
         assert_eq!(c.tools.chosen(Tool::Settings), Some(r"D:\Set.exe"));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn our_task_manager_stands_in_unless_another_was_chosen() {
+        assert_eq!(Config::default().tools.tasks(), Tasks::Ours);
+        assert!(!Config::default().keys.tasks, "Ctrl+Shift+Esc stays with Windows");
+        assert_eq!(Config::parse("[tools]\nsmooth_tasks = false").tools.tasks(), Tasks::Windows);
+        let both = Config::parse("[tools]\ntask_manager = 'D:\\Tasks.exe'\nsmooth_tasks = true\n[keys]\ntasks = true");
+        assert_eq!((both.tools.tasks(), both.keys.tasks), (Tasks::Chosen(r"D:\Tasks.exe".into()), true));
+        assert!(Config::parse("[tools]\nfile_manager = 'x'").tools.smooth_tasks, "a file from before keeps ours");
     }
     #[test]
     fn knows_what_a_program_can_stand_in_for() {

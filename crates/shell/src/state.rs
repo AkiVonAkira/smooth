@@ -30,6 +30,38 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// The accent where neither the settings nor Windows have one.
+pub const ACCENT: u32 = 0x7aa2f7;
+/// Dark or light, and the accent, as the settings and Windows say. `fallback` where neither has an accent.
+pub fn tone(cfg: &Config, sys: &os::util::SystemLook, fallback: Color) -> (bool, Color) {
+    let dark = match cfg.look.theme {
+        smooth_core::config::Theme::Dark => true,
+        smooth_core::config::Theme::Light => false,
+        smooth_core::config::Theme::Auto => sys.dark,
+    };
+    let accent = match cfg.look.accent.as_str() {
+        "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
+        // The file can say any colour, also one that would be lost on dark glass.
+        c => Color::parse(c).map(|c| if dark { smooth_core::color::readable(c) } else { c }),
+    };
+    (dark, accent.unwrap_or(fallback))
+}
+/// The colours for everything, those of a contrast theme first.
+pub fn palette(look: &smooth_core::config::Look, dark: bool, accent: Color, contrast: Option<Contrast>) -> Palette {
+    if let Some(c) = contrast {
+        return Palette::contrast(c);
+    }
+    let mut pal = Palette::new(dark, accent, look.tint);
+    let line = match look.border {
+        Border::Normal => return pal,
+        Border::Clear if dark => Color::WHITE.alpha(0.45),
+        Border::Clear => Color::BLACK.alpha(0.30),
+        Border::Off => Color::WHITE.alpha(0.0),
+    };
+    pal.rim = (line, line.alpha(line.a * 0.6));
+    pal
+}
+
 /// Something that can be shown in a piece of glass.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
@@ -959,7 +991,7 @@ pub struct NoteRow {
 }
 impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
-        let accent = smooth_core::color::rgb(0x7aa2f7);
+        let accent = smooth_core::color::rgb(ACCENT);
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
@@ -1133,19 +1165,7 @@ impl State {
     }
     /// The colours for everything.
     pub fn colour(&mut self, dark: bool, accent: Color) {
-        if let Some(c) = self.contrast {
-            self.pal = Palette::contrast(c);
-            return;
-        }
-        let look = &self.cfg.look;
-        self.pal = Palette::new(dark, accent, look.tint);
-        let line = match look.border {
-            Border::Normal => return,
-            Border::Clear if dark => Color::WHITE.alpha(0.45),
-            Border::Clear => Color::BLACK.alpha(0.30),
-            Border::Off => Color::WHITE.alpha(0.0),
-        };
-        self.pal.rim = (line, line.alpha(line.a * 0.6));
+        self.pal = palette(&self.cfg.look, dark, accent, self.contrast);
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)

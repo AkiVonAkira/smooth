@@ -43,7 +43,7 @@ pub fn draw(p: &mut Painter, m: &Model) -> Page {
     p.mirror(m.rtl);
     let (w, h) = p.size;
     let mut v = V { p, m, c, hits: vec![], page: Page::default() };
-    v.p.fill(rect(0.0, 0.0, w, h), 0.0, c.solid);
+    v.p.fill(rect(0.0, 0.0, w, h), 0.0, if m.glass { c.tint.0 } else { c.solid });
     v.rail();
     v.head();
     let area = rect(LEFT, HEAD + 8.0, w - LEFT - PAD, h - HEAD - 8.0 - 12.0);
