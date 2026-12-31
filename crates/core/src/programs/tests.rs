@@ -282,3 +282,8 @@ fn slow_and_back_to_what_each_was() {
     assert!(!s.on(&row(&[a, b, c])));
     assert!(!s.slow(&[d], |_| None) && !s.on(&row(&[d])), "one that Windows protects");
 }
+#[test]
+fn some_go_by_the_name_people_know() {
+    let names = ["MsMpEng.exe", r"C:\Apps\T3 Code (Nightly).exe", r"C:\Apps\t3.exe", "dwm.exe", r"C:\Apps\zen.exe"].map(known);
+    assert_eq!(names, [Some("Microsoft Defender"), Some("T3 Code"), Some("T3 Code"), Some("Desktop Window Manager"), None]);
+}
