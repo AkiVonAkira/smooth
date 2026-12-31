@@ -13,6 +13,7 @@ mod jobs;
 mod layout;
 mod overlay;
 mod pick;
+mod programs;
 mod render;
 mod search;
 mod search_sources;
@@ -78,6 +79,7 @@ fn main() {
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => guard::give_back(),
+        smooth_platform::programs::GIVE_BACK => std::process::exit(smooth_platform::programs::empty_cache().is_err() as i32),
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {

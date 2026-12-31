@@ -17,7 +17,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::toast::Click;
 use smooth_core::{feeds, quickadd, rect, Rect};
-use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, stats, taskbar, tray, util, vault, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, taskbar, tray, util, vault, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
 
@@ -58,7 +58,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::CloseApp(_)
             | Act::EndTask(_)
             | Act::EndProcess(_)
-            | Act::EndProgram(_)
+            | Act::Programs(_)
             | Act::Set(_)
             | Act::Hush(..)
             | Act::Only(_)
@@ -101,6 +101,10 @@ impl App {
         }
     }
     pub fn act(&mut self, a: Act, at: At) {
+        // Letting go early leaves everything as it is, the menu too.
+        if matches!(a, Act::Programs(crate::programs::Do::End(_))) {
+            return;
+        }
         // A menu is gone once something was chosen from it.
         let chosen = at.slot == Slot::Menu;
         if chosen {
@@ -272,12 +276,7 @@ impl App {
                     self.say(tr("Windows did not allow it"), "");
                 }
             }
-            Act::EndProgram(p) => {
-                if !stats::end(&p) {
-                    self.say(tr("Windows did not allow it"), &self.st.app_name(&p.exe));
-                }
-                self.later(Tick::Stats, 200);
-            }
+            Act::Programs(what) => self.program(what),
             Act::Window(h) => {
                 self.close(false);
                 wins::activate(h);

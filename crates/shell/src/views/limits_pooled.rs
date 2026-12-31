@@ -21,9 +21,9 @@ const WORDS: f32 = 19.0;
 const BAR: f32 = 24.0;
 const ROW: f32 = 9.0 + WORDS + 3.0 + BAR;
 const LINE: f32 = 22.0;
-const ROUND: f32 = 7.0;
+pub(super) const ROUND: f32 = 7.0;
 /// How large a dot of what comes back is.
-const DOT: f32 = 2.0;
+pub(super) const DOT: f32 = 2.0;
 /// The picture of an account, in the first line and on a bar.
 const FACE: f32 = 24.0;
 const SMALL: f32 = 19.0;
@@ -338,7 +338,7 @@ fn words(ui: &mut Ui, mut r: Rect, w: &Pooled, now: i64) {
 }
 
 /// A stretch of a bar. The ends of the bar are round, wherever it begins and ends.
-fn piece(ui: &mut Ui, bar: Rect, from: f32, to: f32, col: Color) {
+pub(super) fn piece(ui: &mut Ui, bar: Rect, from: f32, to: f32, col: Color) {
     ui.p.clip(rect(bar.x + from, bar.y, to - from, bar.h));
     ui.p.fill(bar, ROUND, col);
     ui.p.unclip();
@@ -405,7 +405,7 @@ fn readable(c: &Palette, col: Color) -> Color {
     col.mix(c.text.alpha(1.0), if c.dark { 0.35 } else { 0.45 })
 }
 /// Whether a dot of T3 Code is there, in its 4 by 4 pattern, when `share` of all are.
-fn lit(x: usize, y: usize, share: f32) -> bool {
+pub(super) fn lit(x: usize, y: usize, share: f32) -> bool {
     const ORDER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
     share > (ORDER[(y % 4) * 4 + x % 4] as f32 + 0.5) / 16.0
 }
@@ -438,7 +438,7 @@ fn dots(w: f32, h: f32, from: f32, to: f32) -> Vec<(f32, f32, f32)> {
     runs
 }
 /// What comes back, in dots.
-fn dotted(ui: &Ui, bar: Rect, from: f32, to: f32, col: Color) {
+pub(super) fn dotted(ui: &Ui, bar: Rect, from: f32, to: f32, col: Color) {
     // Only the box of an outline is mirrored, not the points in it.
     let across = |x: f32| if ui.p.mirrored() { bar.w - x } else { x };
     let box_of = |(x, y, long): (f32, f32, f32)| vec![(across(x), y), (across(x + long), y), (across(x + long), y + DOT), (across(x), y + DOT)];

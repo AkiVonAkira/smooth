@@ -257,6 +257,8 @@ pub struct Out {
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// A line that changes now and then, as the words of a song do: each gives way to the next.
     pub verse: Option<(Rect, String, TextStyle)>,
+    /// A place that fills up while it is held, and its corners.
+    pub hold: Option<(Rect, f32)>,
     /// What belongs in the middle of the scrolled part.
     pub centre: Option<Rect>,
     /// Text fields: where the text starts, how wide it is, its size.
@@ -273,6 +275,7 @@ impl Out {
         self.pin_cells.iter_mut().chain(&mut self.leaves).chain(&mut self.caret).chain(&mut self.centre).for_each(flip);
         self.body.iter_mut().chain(&mut self.day).chain(&mut self.ring).for_each(|b| flip(&mut b.0));
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
+        self.hold.iter_mut().for_each(|h| flip(&mut h.0));
         self.marquee.iter_mut().chain(&mut self.verse).for_each(|t| flip(&mut t.0));
     }
 }

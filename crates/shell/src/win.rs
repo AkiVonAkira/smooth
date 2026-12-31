@@ -61,6 +61,8 @@ pub enum Ev {
     /// The keyboard on the screen came up over this part of the desktop (`left, top, right, bottom`), or went away.
     Keyboard(isize, Option<(i32, i32, i32, i32)>),
     Key(u16, bool),
+    /// A key was let go.
+    Up(u16),
     Char(char),
     Ime(Ime),
     Active(isize, bool),
@@ -291,6 +293,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     return LRESULT(0);
                 }
             }
+            WM_KEYUP | WM_SYSKEYUP => push(Ev::Up(w.0 as u16)),
             WM_SYSCOMMAND | WM_CLOSE => return LRESULT(0),
             WM_IME_SETCONTEXT => {
                 // We draw the composition string inline; keep only the candidate list window.

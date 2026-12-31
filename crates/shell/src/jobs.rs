@@ -70,6 +70,7 @@ pub enum Msg {
     Numbers(os::badges::Numbers),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    Program(crate::programs::Told),
     Copied(Copied),
     /// Pictures dropped on the bar that were no files, and the text that came with them.
     Brought(Vec<Copied>, Option<String>),
@@ -310,9 +311,9 @@ pub fn stats(link: &Link) -> Sender<Option<os::stats::Ask>> {
                 s.rest();
                 continue;
             };
-            let now = s.sample(&ask);
+            let mut now = s.sample(&ask);
             let list = match &ask.top {
-                Some((by, windows)) => Some(s.top(6, *by, windows)),
+                Some((by, windows)) => Some(s.list(*by, windows, ask.open.as_deref(), &mut now)),
                 None => {
                     s.clear_top();
                     None

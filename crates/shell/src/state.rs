@@ -131,9 +131,8 @@ pub enum Menu {
     Tray(Option<u32>, String),
     /// The virtual desktops.
     Desktops,
-    /// One from the list of those that take the most, and the question before it is ended. The list may look different by then.
+    /// One from the list of those that take the most. The list may look different by then.
     Program(os::stats::Process),
-    End(os::stats::Process),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -300,7 +299,7 @@ pub enum Act {
     CloseApp(String),
     EndTask(String),
     EndProcess(u32),
-    EndProgram(os::stats::Process),
+    Programs(crate::programs::Do),
     Window(isize),
     ShowDesktop,
     /// Go to that virtual desktop, or look at the windows of all of them when it is on show already.
@@ -746,6 +745,8 @@ pub struct State {
     /// Those to choose from, as they were when somebody last wanted to.
     pub adapters: Vec<os::stats::Adapter>,
     pub top: Vec<os::stats::Process>,
+    /// What else the panels know about them.
+    pub programs: crate::programs::Programs,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -943,6 +944,7 @@ impl State {
             track: None,
             silent: None,
             players: vec![],
+            programs: Default::default(),
             cover: None,
             levels: Default::default(),
             sound: Default::default(),

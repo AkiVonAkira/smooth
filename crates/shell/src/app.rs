@@ -66,6 +66,8 @@ pub enum Tick {
     Pill,
     /// The pause was more than the gap between two songs.
     Song,
+    /// Something was held long enough to be done.
+    Held,
     Windows,
     /// Is anything covering a screen?
     Look,
@@ -599,6 +601,7 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.st.programs.front(wins::foreground());
         a.look_at_keyboard();
         a.look_for_drives();
         a.arrived();
@@ -792,6 +795,9 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
+        if !matches!(widget, Some(Island::Memory | Island::Cpu | Island::Gpu)) {
+            self.st.programs.closed();
+        }
         if let Some(ms) = measure_every(self.shows(Island::meter), widget.is_some_and(Island::meter), self.game, self.looks) {
             if !self.waiting(Tick::Stats) {
                 self.after(Tick::Stats, ms);
@@ -949,6 +955,7 @@ impl App {
                         _ => None,
                     }
                     .map(|by| (by, self.st.wins.iter().map(|w| w.pid).collect())),
+                    open: self.st.programs.open.clone(),
                 };
                 let _ = self.to.stats.send(Some(ask));
             }
@@ -1040,6 +1047,7 @@ impl App {
                 }
             }
             Tick::Hold => self.finger_held(),
+            Tick::Held => self.held_long(),
             Tick::Hop => self.hop(),
             Tick::Switcher => self.open_switcher(),
             Tick::Apps => {
@@ -1681,6 +1689,7 @@ impl App {
             Msg::NotSaved(p) => self.not_saved(&p),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
+                self.st.programs.front(wins::foreground());
                 self.tray_foreground(false);
                 self.replace_start();
                 self.look_at_keyboard();
@@ -1721,7 +1730,8 @@ impl App {
                 }
                 st.stats = s;
                 if let Some(t) = top {
-                    st.top = t;
+                    crate::programs::listed(st, t, matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Widget(Island::Memory))));
+                    crate::programs::describe(st, &self.link);
                 }
                 // A curve always moves on, and a panel shows more than the bar.
                 self.dirty |= if matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Widget(_))) {
@@ -1730,6 +1740,7 @@ impl App {
                     views::bar::meters(st).iter().zip(&was).filter(|(now, was)| now != was).fold(views::bar::curves(st), |all, (m, _)| all | m.0)
                 };
             }
+            Msg::Program(told) => self.program_told(told),
             Msg::Copied(c) => self.copied(c),
             Msg::Brought(all, text) => self.brought(all, text),
             Msg::Downloaded(d) => self.downloaded(d),
@@ -2451,6 +2462,7 @@ impl App {
         let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
         st.opened.extend(new);
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        st.programs.windows(&st.wins);
         st.refresh_orders();
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {

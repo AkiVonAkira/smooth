@@ -10,7 +10,7 @@ use smooth_core::removal::{self, Remove};
 use smooth_core::start::Tile;
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
-use smooth_platform::stats::{may_end, Process};
+use smooth_platform::stats::Process;
 use smooth_platform::util;
 
 struct Item {
@@ -36,9 +36,6 @@ pub fn question(st: &State, id: &str) -> String {
         _ => st.app_name(id),
     };
     tr("Uninstall {}?").replace("{}", &name)
-}
-pub fn ending(st: &State, p: &Process) -> String {
-    tr("End {}?").replace("{}", &st.app_name(&p.exe))
 }
 /// What can be done with a program from a list of the hungriest: nothing with most of what belongs to Windows.
 pub fn program(p: &Process) -> Option<Act> {
@@ -155,21 +152,12 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
-        Menu::Program(p) => {
-            let mut v = vec![i(g::FOLDER, tr("Show in folder"), Act::Reveal(p.exe.clone()))];
-            if may_end(p) {
-                v.extend([None, bad(g::STOP, tr("End task"), Act::Open(What::Menu(Menu::End(p.clone()))))]);
-            }
-            v
-        }
+        // It draws itself.
+        Menu::Program(_) => vec![],
         Menu::Reset(p) => {
             let (what, keys) = super::settings::reset(*p);
             let does = Act::Set(std::rc::Rc::new(move |c| *c = c.reset(&keys)));
             vec![says(QUESTION, what.into()), says(NOTE, tr("What you pinned, hid or named stays").into()), None, bad(g::RESTART, tr("Reset"), does), i(g::CLOSE, tr("Cancel"), Act::None)]
-        }
-        Menu::End(p) => {
-            let lost = says(NOTE, tr("What is not saved in it is lost").into());
-            vec![says(QUESTION, ending(st, p)), lost, None, bad(g::STOP, tr("End task"), Act::EndProgram(p.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
@@ -440,6 +428,9 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
         let n = crate::views::start::letters(st).len().max(1);
         return (n.min(LETTERS) as f32 * LETTER + 14.0, n.div_ceil(LETTERS) as f32 * LETTER + 14.0);
     }
+    if let Menu::Program(p) = m {
+        return super::programs::menu_size(sh, p);
+    }
     let v = items(st, ctx, m);
     let w = v.iter().flatten().map(|i| match i.glyph {
         QUESTION => sh.measure(&i.label, 13.0, 600, None).0 - 28.0,
@@ -456,6 +447,9 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
 pub fn draw(ui: &mut Ui, m: &Menu) {
     if *m == Menu::Letters {
         return letters(ui);
+    }
+    if let Menu::Program(p) = m {
+        return super::programs::menu(ui, p);
     }
     let mut a = ui.p.area().inset(7.0, 7.0);
     let mut items = items(ui.st, ui.ctx, m);

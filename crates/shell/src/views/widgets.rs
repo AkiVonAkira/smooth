@@ -1,5 +1,6 @@
 //! The panels that open above the smaller islands.
 use super::bar::*;
+use super::programs;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Showing, Units};
@@ -13,7 +14,6 @@ use smooth_platform::stats::{By, Gpu};
 use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
-const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
@@ -38,8 +38,15 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (super::previews_wide::across(st, ctx, id, most) + 20.0, (n.div_ceil(most) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
-            Island::Gpu => (340.0, (PAD * 2.0 + 30.0 + 92.0 + CARD + st.stats.gpus.len().saturating_sub(1) as f32 * LINE + 34.0 + TOP as f32 * 38.0).min(max)),
+            Island::Memory | Island::Cpu | Island::Gpu => {
+                let above = match i {
+                    Island::Memory => programs::CARD + 12.0,
+                    Island::Cpu => 92.0,
+                    _ => 92.0 + CARD + st.stats.gpus.len().saturating_sub(1) as f32 * LINE,
+                };
+                let above = PAD * 2.0 + 30.0 + above;
+                (340.0, above + programs::height(st, max - above))
+            }
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (super::limits_pooled::width(st), (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
@@ -93,14 +100,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Memory => {
             let s = &st.stats;
             meter_title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
-            big(ui, &mut a, part(s.mem_used, s.mem_total), tr("in use"));
-            top(ui, a, By::Memory);
+            programs::memory_card(ui, &mut a);
+            programs::list(ui, a, By::Memory);
         }
         Island::Cpu => {
             let up = if st.stats.uptime > 0 { tr("Up for {}").replace("{}", &span(st.stats.uptime)) } else { String::new() };
             meter_title(ui, &mut a, tr("Processor"), &up);
             lately(ui, &mut a, st.stats.cpu, &st.cpu);
-            top(ui, a, By::Cpu);
+            programs::list(ui, a, By::Cpu);
         }
         Island::Gpu => {
             meter_title(ui, &mut a, tr("Graphics card"), "");
@@ -115,7 +122,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 ui.right(&percent(g.load), r.cut_right(48.0).offset(-14.0, 0.0), 12.0, 600, c.dim);
                 ui.text(&g.name, r.inset(14.0, 0.0), 12.0, 400, c.dim);
             }
-            top(ui, a, By::Gpu);
+            programs::list(ui, a, By::Gpu);
         }
         Island::Network => {
             let bar = &st.cfg.bar;
@@ -231,52 +238,11 @@ fn lately(ui: &mut Ui, a: &mut Rect, load: f32, loads: &std::collections::VecDeq
     ui.text(&percent(load), r.cut_left(86.0), 26.0, 600, ui.c.text);
     curve(ui, r, loads, 60, 2.0);
 }
-fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
-    let c = ui.c;
-    let r = a.cut_top(80.0);
-    a.cut_top(12.0);
-    ui.card(r);
-    let mut q = r.inset(16.0, 0.0);
-    let ring = q.cut_left(56.0);
-    ui.p.ring(ring.cx(), ring.cy(), 24.0, 6.0, v, load_color(&c, v), c.track);
-    q.cut_left(16.0);
-    ui.text(&percent(v), rect(q.x, q.cy() - 25.0, q.w, 32.0), 26.0, 600, c.text);
-    ui.text(what, rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
-}
 
 /// Small loads with a digit after the point, or everything would be 0%.
-fn share(v: f32) -> String {
+pub(super) fn share(v: f32) -> String {
     let p = v * 100.0;
     smooth_core::i18n::percent(if p < 9.95 { tenths(p as f64) } else { format!("{p:.0}") })
-}
-fn top(ui: &mut Ui, mut a: Rect, by: By) {
-    let (st, c) = (ui.st, ui.c);
-    let head = match by {
-        By::Memory => tr("Takes the most memory"),
-        By::Cpu => tr("Works the hardest"),
-        By::Gpu => tr("Uses it the most"),
-    };
-    ui.text(head, a.cut_top(28.0), 12.5, 600, c.dim);
-    a.cut_top(6.0);
-    for p in st.top.iter().take(TOP.min((a.h / 38.0) as usize)) {
-        let mut r = a.cut_top(38.0);
-        let name = st.app_name(&p.exe);
-        let act = super::menu::program(p);
-        ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
-        let all = rect(a.x - 8.0, r.y, a.w + 16.0, r.h);
-        r.cut_left(10.0);
-        let says = match by {
-            By::Memory => bytes(p.memory),
-            By::Cpu => share(p.cpu),
-            By::Gpu => share(p.gpu),
-        };
-        if let Some(act) = act {
-            let s = ui.spot(all, &name, 11.0, act.clone());
-            (s.alt, s.detail) = (act, says.clone());
-        }
-        ui.right(&says, r.cut_right(74.0), 12.5, 600, c.text);
-        ui.text(&name, r, 13.0, 400, c.text);
-    }
 }
 
 /// All but the days, and one of them.

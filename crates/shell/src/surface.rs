@@ -4,6 +4,7 @@ use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
+use smooth_compose::hold::Filling;
 use smooth_compose::parts::{glide, push, soft_edges, Caret, Frame, Lens, Marquee, Verse, Wave};
 use smooth_compose::play;
 use smooth_compose::reading::reads_rtl;
@@ -475,6 +476,7 @@ pub struct Page {
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
     verse: Option<(Rect, String, Verse)>,
+    filling: Option<((Rect, f32), Filling)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -511,6 +513,7 @@ impl Page {
             wave: None,
             marquee: None,
             verse: None,
+            filling: None,
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
@@ -730,6 +733,16 @@ impl Page {
                 }
             }
         }
+        if self.out.hold != self.filling.as_ref().map(|f| f.0) {
+            if let Some(f) = self.filling.take() {
+                self.drop_part(&f.1.visual);
+            }
+            if let Some((r, q)) = self.out.hold {
+                let f = views::programs::filling(cx, r, q)?;
+                kids.InsertAtBottom(&f.visual)?;
+                self.filling = Some(((r, q), f));
+            }
+        }
         match self.out.caret {
             Some(r) => {
                 if self.caret.is_none() {
@@ -900,6 +913,11 @@ impl Page {
         }
     }
 
+    /// Fill up the place that is to be held, or empty it again.
+    pub fn fill(&self, cx: &Cx, on: bool) -> Result<()> {
+        let time = if on { smooth_core::programs::HOLD } else { Duration::from_millis(140) };
+        self.filling.as_ref().map_or(Ok(()), |f| f.1.run(on, time, cx.motion.reduced))
+    }
     /// A place gives way under the finger and lights up from there; `None` when it is let go.
     pub fn press(&mut self, cx: &Cx, p: Place, at: Option<(f32, f32)>) -> Result<()> {
         let k = cx.scale;

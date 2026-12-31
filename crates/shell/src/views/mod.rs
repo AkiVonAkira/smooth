@@ -9,6 +9,7 @@ pub mod nest;
 pub mod note;
 pub mod peripherals;
 pub mod previews_wide;
+pub mod programs;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -80,7 +81,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Welcome(_) => smooth_core::APP.into(),
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
-        What::Menu(Menu::End(p)) => menu::ending(st, p),
+        What::Menu(Menu::Program(p)) => programs::name(st, &p.exe),
         What::Menu(Menu::Reset(p)) => settings::reset(*p).0.into(),
         What::Menu(Menu::Keyboard) => tr("Keyboard language").into(),
         What::Menu(Menu::Desktops) => tr("Virtual desktops").into(),

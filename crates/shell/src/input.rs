@@ -157,7 +157,9 @@ impl App {
             // Somebody else may use it as well.
             Ev::Keyboard(h, at) if self.keyboard == Some(h) => self.make_room(h, at),
             Ev::Key(k, true) if k == VK_RETURN.0 && matches!(self.shown.menu.as_ref().map(|m| &m.what), Some(What::Menu(Menu::Confirm(_)))) => {}
+            Ev::Key(k, again) if self.holds_key(k, again) => {}
             Ev::Key(k, _) => self.key_down(k),
+            Ev::Up(_) => self.let_key_go(),
             Ev::Char(c) => self.typed(c),
             Ev::Ime(ime) => self.ime(ime),
             _ => {}
@@ -187,6 +189,7 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let pos = (sx, sy);
         self.last = pos;
+        self.holds_still(n);
         if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
             self.hover = None;
@@ -514,6 +517,7 @@ impl App {
             Peek::Gap => {}
             Peek::Keep => self.cancel(Tick::Peek),
         }
+        self.over_program();
     }
 
     fn may_peek(&self) -> bool {
@@ -816,6 +820,7 @@ impl App {
     }
     /// What was pressed gives way and lights up at that point; `None` when it is let go.
     fn feel(&mut self, n: usize, slot: Slot, place: Place, at: Option<(f32, f32)>) {
+        self.hold(n, slot, place, at.is_some() && !win::held(VK_RBUTTON) && !win::held(VK_MBUTTON));
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             s.page.press(cx, place, at.map(|(x, y)| (x - s.rect.x, y - s.rect.y)))?;
             match s.page.spot(place).and_then(|p| p.pic.as_ref()) {
@@ -865,6 +870,7 @@ impl App {
                 match button {
                     Button::Left => {
                         let opens = matches!(spot.act, Act::Toggle(_));
+                        let spot = crate::programs::tapped(spot, self.touched.is_some());
                         self.act(spot.act.app().filter(|_| shift).cloned().map_or(spot.act, Act::NewWindow), at);
                         self.opened = opens.then(|| (self.pointer(), Instant::now()));
                     }
@@ -1815,6 +1821,7 @@ impl App {
                 self.focus_name = self.screens[n].spot(slot, p).map(|s| s.0.label.clone()).unwrap_or_default();
             }
         }
+        self.over_program();
         crate::uia::focused(self);
     }
     /// Where something opens that nobody has pointed at: below its button, or beside the middle of one on an upright bar.
@@ -2282,6 +2289,12 @@ impl App {
                 f.finger.spend();
             }
             self.click(win, Button::Right, from);
+        }
+    }
+    /// What the finger is still on is gone, so lifting it means nothing.
+    pub fn spend_finger(&mut self) {
+        if let Some(f) = &mut self.finger {
+            f.finger.spend();
         }
     }
     fn finger_lost(&mut self) {
