@@ -1727,6 +1727,12 @@ impl App {
                     self.after(Tick::Cover, 300);
                 }
             }
+            Msg::Tool(told) => {
+                if let Some(t) = &told.copy {
+                    self.copy(t);
+                }
+                self.say(told.title, &told.body);
+            }
             Msg::Stats(s, top) => {
                 let was = views::bar::meters(st);
                 st.cpu.push_back(s.cpu);

@@ -93,6 +93,7 @@ pub enum Menu {
     Bar,
     /// The tools of Windows, as under Win+X.
     System,
+    Tools,
     Power,
     /// The languages to choose from.
     Language,
@@ -236,6 +237,9 @@ pub enum Confirm {
     ShutDown,
     SignOut,
     EmptyBin,
+    Temp,
+    Icons,
+    Graphics,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -441,7 +445,7 @@ pub enum Act {
     ColorPicker,
     OpenSoundSettings,
     Quit,
-    RestartExplorer,
+    Tool(os::tools::Tool),
 }
 
 #[derive(Clone, Debug, PartialEq)]

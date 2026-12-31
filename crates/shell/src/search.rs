@@ -6,6 +6,7 @@ use smooth_core::i18n::{pair, tr};
 use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
 use smooth_platform::apps::App;
+use smooth_platform::tools::Tool;
 
 impl Confirm {
     pub fn command(self) -> (&'static str, char, Act) {
@@ -14,6 +15,9 @@ impl Confirm {
             Self::ShutDown => ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
             Self::SignOut => ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
             Self::EmptyBin => ("Empty Recycle Bin", g::DELETE, Act::EmptyRecycleBin),
+            Self::Temp => ("Delete old temporary files", g::DELETE, Act::Tool(Tool::Temp)),
+            Self::Icons => ("Rebuild the icon cache", g::PICTURE, Act::Tool(Tool::Icons)),
+            Self::Graphics => ("Restart the graphics driver", g::SCREEN, Act::Tool(Tool::Graphics)),
         }
     }
 }

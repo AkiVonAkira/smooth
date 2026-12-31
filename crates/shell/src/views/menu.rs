@@ -11,6 +11,7 @@ use smooth_core::start::Tile;
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 use smooth_platform::stats::Process;
+use smooth_platform::tools::Tool;
 use smooth_platform::util;
 
 struct Item {
@@ -190,11 +191,23 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
-                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
+                i(g::SETTINGS, "Repair Windows", Act::Open(What::Menu(Menu::Tools))),
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
             v
+        }
+        Menu::Tools => {
+            let ask = |c: Confirm| i(c.command().1, c.command().0, Act::Open(What::Menu(Menu::Confirm(c))));
+            vec![
+                i(g::RESTART, tr("Restart Explorer"), Act::Tool(Tool::Explorer)),
+                ask(Confirm::Graphics),
+                ask(Confirm::Icons),
+                ask(Confirm::Temp),
+                None,
+                i(g::NETWORK, "Copy the IP address", Act::Tool(Tool::Address)),
+                i(g::GLOBE, "Empty the DNS cache", Act::Tool(Tool::Dns)),
+            ]
         }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();

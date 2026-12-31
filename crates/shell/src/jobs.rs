@@ -69,6 +69,7 @@ pub enum Msg {
     Tray(os::tray::Event),
     Numbers(os::badges::Numbers),
     Windows(os::wins::Change),
+    Tool(os::tools::Told),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Program(crate::programs::Told),
     Copied(Copied),
@@ -324,6 +325,15 @@ pub fn stats(link: &Link) -> Sender<Option<os::stats::Ask>> {
         }
     });
     tx
+}
+
+pub fn tool(link: &Link, tool: os::tools::Tool) {
+    let link = link.clone();
+    thread("tool", move || {
+        if let Some(told) = os::tools::run(tool) {
+            link.send(Msg::Tool(told));
+        }
+    });
 }
 
 static APPS: AtomicU64 = AtomicU64::new(0);
