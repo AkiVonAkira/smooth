@@ -3,6 +3,12 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## 0.7.104
+
+### Changed
+
+- The recent apps stand twice as far from the pinned and open ones, with a taller line between them.
+
 ## 0.7.103
 
 ### New

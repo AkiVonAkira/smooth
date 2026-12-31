@@ -1014,6 +1014,17 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
     }
 }
 
+/// How long the line before the recent apps is.
+const SEAM_LINE: f32 = 28.0;
+/// An app the user neither pinned nor has open, among the recent ones.
+pub fn recent(t: &smooth_core::tasks::Task) -> bool {
+    t.windows.is_empty() && !t.pinned
+}
+/// The room added before the first recent app: as much again as two icons have between them.
+pub fn seam(st: &State) -> f32 {
+    SLOT - st.cfg.bar.icon_size
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let (c, edge) = (f.c, edge(st));
     let icon = st.cfg.bar.icon_size;
@@ -1037,15 +1048,20 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         });
     }
     let n = tasks.len().min(ctx.apps);
+    let seam = seam(st);
     for (i, t) in tasks[..n].iter().enumerate() {
         let title = if t.windows.is_empty() { 0.0 } else { title };
+        let first_recent = recent(t) && (i == 0 || !recent(&tasks[i - 1]));
+        if first_recent {
+            f.gap(seam);
+        }
         f.add(SLOT + title, |ui, all| {
             let r = rect(all.x, all.y, all.w - title, all.h);
             let AppButton { name, act, menu, key } = button(st, t);
             let on = t.windows.contains(&st.active);
-            let recent = |t: &smooth_core::tasks::Task| t.windows.is_empty() && !t.pinned;
-            if recent(t) && (i == 0 || !recent(&tasks[i - 1])) {
-                let line = if edge.upright() { rect(all.cx() - 9.0, all.y - 0.5, 18.0, 1.0) } else { rect(all.x - 0.5, all.cy() - 9.0, 1.0, 18.0) };
+            if first_recent {
+                let (back, half) = (seam / 2.0 + 0.5, SEAM_LINE / 2.0);
+                let line = if edge.upright() { rect(all.cx() - half, all.y - back, SEAM_LINE, 1.0) } else { rect(all.x - back, all.cy() - half, 1.0, SEAM_LINE) };
                 ui.p.fill(line, 0.5, c.track);
             }
             if title > 0.0 {
