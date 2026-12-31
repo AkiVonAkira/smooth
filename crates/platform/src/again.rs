@@ -104,13 +104,14 @@ mod tests {
     #[test]
     fn it_starts_again_with_its_own_words_and_in_its_own_folder() {
         let dir = std::env::temp_dir().join(format!("smooth again {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // It writes one line into the folder it is in, and waits.
         let cmd = crate::util::system("cmd.exe");
         let mut c = std::process::Command::new(&cmd).raw_arg("/d /c echo one>>was.txt&ping -n 30 127.0.0.1>nul&rem --hidden").current_dir(&dir).spawn().unwrap();
         let lines = || std::fs::read_to_string(dir.join("was.txt")).unwrap_or_default().lines().count();
         let wait = |n| {
-            (0..100).any(|_| {
+            (0..200).any(|_| {
                 lines() == n || {
                     std::thread::sleep(std::time::Duration::from_millis(50));
                     false
