@@ -22,6 +22,8 @@ const BAR: f32 = 24.0;
 const ROW: f32 = 9.0 + WORDS + 3.0 + BAR;
 const LINE: f32 = 22.0;
 const ROUND: f32 = 7.0;
+/// How large a dot of what comes back is.
+const DOT: f32 = 2.0;
 /// The picture of an account, in the first line and on a bar.
 const FACE: f32 = 24.0;
 const SMALL: f32 = 19.0;
@@ -358,7 +360,7 @@ fn bar(ui: &mut Ui, r: Rect, p: &Pool, w: &Pooled, now: i64) {
         x = to;
     }
     if f.refill > 0.0 {
-        hatch(ui, r, x + 1.0, (x + wide(f.refill)).min(r.w), col.alpha(0.42));
+        dotted(ui, r, x + 1.0, (x + wide(f.refill)).min(r.w), col.alpha(0.45));
     }
     if let Some(at) = f.pace {
         let x = r.x + wide(at as f64).clamp(3.0, r.w - 3.0) - 1.0;
@@ -402,31 +404,45 @@ fn bar(ui: &mut Ui, r: Rect, p: &Pool, w: &Pooled, now: i64) {
 fn readable(c: &Palette, col: Color) -> Color {
     col.mix(c.text.alpha(1.0), if c.dark { 0.35 } else { 0.45 })
 }
-/// What comes back, in thin lines that keep inside the round ends of the bar.
-fn hatch(ui: &Ui, bar: Rect, from: f32, to: f32, col: Color) {
-    const STEP: f32 = 5.0;
-    const THICK: f32 = 1.5;
-    const FINE: f32 = 0.5;
+/// Whether a dot of T3 Code is there, in its 4 by 4 pattern, when `share` of all are.
+fn lit(x: usize, y: usize, share: f32) -> bool {
+    const ORDER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    share > (ORDER[(y % 4) * 4 + x % 4] as f32 + 0.5) / 16.0
+}
+/// The dots between two places of a bar: many next to what is left, few where it ends. Each is where a run of them begins, its height and
+/// how long the run is. Only whole ones that keep inside the round ends.
+fn dots(w: f32, h: f32, from: f32, to: f32) -> Vec<(f32, f32, f32)> {
     let inside = |x: f32, y: f32| {
         let away = |v: f32, len: f32| (ROUND - v).max(v - (len - ROUND)).max(0.0);
-        let (dx, dy) = (away(x, bar.w), away(y, bar.h));
-        (from..=to).contains(&x) && dx * dx + dy * dy <= ROUND * ROUND
+        let (dx, dy) = (away(x, w), away(y, h));
+        dx * dx + dy * dy <= ROUND * ROUND
     };
-    let mut lines = vec![];
-    let mut foot = ((from - bar.h) / STEP).floor() * STEP;
-    while foot < to {
-        // From below on the left to above on the right.
-        let ys = (0..=(bar.h / FINE) as usize).map(|i| i as f32 * FINE).filter(|up| inside(foot + up, bar.h - up) && inside(foot + up + THICK, bar.h - up));
-        let (low, high) = ys.fold((f32::MAX, f32::MIN), |m, up| (m.0.min(up), m.1.max(up)));
-        if high > low {
-            // Only the box of an outline is mirrored, not the points in it.
-            let across = |x: f32| if ui.p.mirrored() { bar.w - x } else { x };
-            let at = |up: f32, aside: f32| (across(foot + up + aside), bar.h - up);
-            lines.push(vec![at(low, 0.0), at(high, 0.0), at(high, THICK), at(low, THICK)]);
+    let (first, end) = ((from / DOT).ceil() as usize, (to / DOT).floor().max(0.0) as usize);
+    let mut runs: Vec<(f32, f32, f32)> = vec![];
+    for row in 0..(h / DOT) as usize {
+        let mut next = usize::MAX;
+        for column in first..end {
+            let (x, y) = (column as f32 * DOT, row as f32 * DOT);
+            let along = ((column - first) as f32 + 0.5) / (end - first) as f32;
+            let whole = [(x, y), (x + DOT, y), (x, y + DOT), (x + DOT, y + DOT)].iter().all(|c| inside(c.0, c.1));
+            if !whole || !lit(column - first, row, 0.8 - 0.6 * along) {
+                continue;
+            }
+            match runs.last_mut().filter(|_| next == column) {
+                Some(run) => run.2 += DOT,
+                None => runs.push((x, y, DOT)),
+            }
+            next = column + 1;
         }
-        foot += STEP;
     }
-    ui.p.contours(&lines, bar, col);
+    runs
+}
+/// What comes back, in dots.
+fn dotted(ui: &Ui, bar: Rect, from: f32, to: f32, col: Color) {
+    // Only the box of an outline is mirrored, not the points in it.
+    let across = |x: f32| if ui.p.mirrored() { bar.w - x } else { x };
+    let box_of = |(x, y, long): (f32, f32, f32)| vec![(across(x), y), (across(x + long), y), (across(x + long), y + DOT), (across(x), y + DOT)];
+    ui.p.contours(&dots(bar.w, bar.h, from, to).into_iter().map(box_of).collect::<Vec<_>>(), bar, col);
 }
 
 /// The initials of an account, in a ring as full as what it has left.
@@ -555,6 +571,20 @@ mod tests {
         let grey: Vec<_> = pools.iter().filter(|p| p.driver != "codex" && colour(&st.pal, &p.driver) == plain).map(|p| label(&p.driver)).collect();
         assert_eq!((pools.len(), grey), (4, vec!["Printer"]));
         assert!(pools[..3].iter().all(|p| p.driver == "antigravity" || marks::known(label(&p.driver)).is_some()));
+    }
+    #[test]
+    fn dots_keep_to_their_part_of_the_bar_and_thin_out() {
+        let (from, to) = (181.0, 330.0);
+        let all = dots(400.0, BAR, from, to);
+        assert!(all.iter().all(|d| d.0 >= from && d.0 + d.2 <= to), "whole ones only");
+        let between = |a: f32, b: f32| all.iter().map(|d| ((d.0 + d.2).min(b) - d.0.max(a)).max(0.0) * DOT).sum::<f32>() / ((b - a) * BAR);
+        let (begin, middle, end) = (between(182.0, 214.0), between(240.0, 272.0), between(298.0, 330.0));
+        assert!(begin > 0.65 && begin < 0.85 && middle > 0.4 && middle < 0.6 && end > 0.15 && end < 0.35, "{begin} {middle} {end}");
+        // At the round end the corners stay free.
+        let last = dots(400.0, BAR, 300.0, 400.0);
+        let furthest = |y: f32| last.iter().filter(|d| d.1 == y).map(|d| d.0 + d.2).fold(0.0, f32::max);
+        assert_eq!((furthest(0.0) <= 393.0, furthest(BAR - DOT) <= 393.0, furthest(8.0)), (true, true, 398.0));
+        assert_eq!(dots(400.0, BAR, 201.0, 202.0), []);
     }
     fn names(st: &State) -> Vec<String> {
         all(st).into_iter().map(|p| p.driver).collect()

@@ -3,6 +3,13 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## 0.7.105
+
+### Changed
+
+- The bars of the AI limits show what comes back next in the dots of T3 Code, which thin out
+  toward the end, not in slanted lines.
+
 ## 0.7.104
 
 ### Changed
