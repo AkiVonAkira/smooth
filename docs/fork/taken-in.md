@@ -26,3 +26,8 @@ theirs wins and the row goes.
 
 Left out on purpose: mail, Hyper-V, a touch keyboard, "clean memory", other animations of panels, another order of the
 settings, T3 Code as a chat, Liquid Glass, and the height of the bar.
+
+## Trying Wallpaper Engine
+
+Read its `config.json` to see what each screen shows. Do not start `wallpaper64.exe`, also not with `-control`, from an SSH session:
+the copy on the desktop was gone afterwards. Restarting the service "Wallpaper Engine Service" brings it back without a window.
