@@ -31,26 +31,31 @@ pub fn allowed(all: &[Instance]) -> bool {
     };
     all.iter().all(|i| one(i).unwrap_or(false))
 }
-/// How each of them was started, to be read before they end. `None`: only Windows or the program it belongs to can start it.
-pub fn read(all: &[Instance]) -> Option<Vec<Again>> {
+pub enum Way {
+    Same(Again),
+    /// Only Windows or the program it belongs to can start it.
+    App,
+}
+/// How each of them was started, to be read before they end. `None`: Windows does not tell, so it would start differently.
+pub fn read(all: &[Instance]) -> Option<Vec<Way>> {
     all.iter().map(one).collect()
 }
-fn one(i: &Instance) -> Option<Again> {
+fn one(i: &Instance) -> Option<Way> {
     let p = open(i, PROCESS_VM_READ).or_else(|| open(i, PROCESS_ACCESS_RIGHTS(0))).filter(|p| ours(p.0))?;
     let exe = crate::util::process_path(i.pid)?;
     if crate::wins::process_aumid(i.pid).is_some() || exe.to_lowercase().contains("\\windowsapps\\") {
-        return None;
+        return Some(Way::App);
     }
     let [_, block, _, _, _, parent] = basics(&p)?;
     let above = Instance { pid: parent as u32, started: crate::programs::started(parent as u32).unwrap_or(u64::MAX) };
     // The number of a parent that is gone may belong to a newer one.
     if above.started <= i.started && crate::util::process_path(above.pid).is_some_and(|up| helper(&exe, &up)) {
-        return None;
+        return Some(Way::App);
     }
     let words = Wiped(command(&p, |line| arguments(line, &exe))??);
     let folder = folder(&p, block).filter(|f| Path::new(&String::from_utf16_lossy(&f.0)).is_dir());
     let folder = folder.unwrap_or_else(|| Wiped(Path::new(&exe).parent().map(|d| d.to_string_lossy().encode_utf16().collect()).unwrap_or_default()));
-    Some(Again { exe, words, folder })
+    Some(Way::Same(Again { exe, words, folder }))
 }
 /// What Windows tells of every process: where its own notes are in its memory is the second, the parent the last.
 fn basics(p: &Open) -> Option<[u64; 6]> {
@@ -74,9 +79,18 @@ fn folder(p: &Open, block: u64) -> Option<Wiped> {
     let mut text = Wiped(vec![0; b[0] as usize / 2]);
     (!text.0.is_empty() && read(number(&b[4..]), &mut text.0)).then_some(text)
 }
+impl Way {
+    /// `None`: the bar has to start it as it starts any app. `false` if Windows did not start it.
+    pub fn start(self) -> Option<bool> {
+        match self {
+            Way::Same(a) => Some(a.start()),
+            Way::App => None,
+        }
+    }
+}
 impl Again {
     /// `false` if Windows did not start it. It never asks for an administrator here.
-    pub fn start(self) -> bool {
+    fn start(self) -> bool {
         let quoted = format!("\"{}\"", self.exe);
         let mut line = Wiped(Vec::with_capacity(quoted.len() + self.words.0.len() + 1));
         line.0.extend(quoted.encode_utf16());
@@ -121,7 +135,7 @@ mod tests {
         assert!(wait(1));
         let i = Instance { pid: c.id(), started: crate::programs::started(c.id()).unwrap() };
         assert!(allowed(&[i]) && !allowed(&[Instance { started: i.started + 1, ..i }]));
-        let again = one(&i).expect("it can be read");
+        let Some(Way::Same(again)) = one(&i) else { panic!("it can be read") };
         assert!(Path::new(&String::from_utf16_lossy(&again.folder.0)).canonicalize().unwrap() == dir.canonicalize().unwrap());
         assert!(!String::from_utf16_lossy(&again.words.0).contains("--hidden"));
         c.kill().unwrap();

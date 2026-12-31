@@ -277,12 +277,15 @@ fn slow_and_back_to_what_each_was() {
     assert!(!s.on(&row(&[a])));
     assert!(s.slow(&[a, b], slow));
     assert!(s.on(&row(&[c, b])) && !s.on(&row(&[c])));
-    // The next look finds one that `a` has started since, slow like itself.
     assert!(s.slow(&[a, b, c], slow));
     assert_eq!(priority.borrow().values().collect::<HashSet<_>>().len(), 1);
     let all = s.all();
     s.back(&all, |i, was| _ = priority.borrow_mut().insert(i, was));
-    assert_eq!(*priority.borrow(), HashMap::from([(a, was(32, Some((1, 0)))), (b, was(0x4000, None)), (c, was(32, Some((1, 0))))]), "neither slow from the beginning nor lost");
+    assert_eq!(
+        *priority.borrow(),
+        HashMap::from([(a, was(32, Some((1, 0)))), (b, was(0x4000, None)), (c, was(32, Some((0, 0))))]),
+        "neither slow from the beginning nor lost, and its own efficiency setting"
+    );
     assert!(!s.on(&row(&[a, b, c])));
     assert!(!s.slow(&[d], |_| None) && !s.on(&row(&[d])), "one that Windows protects");
 }

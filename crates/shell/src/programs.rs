@@ -35,7 +35,8 @@ pub enum Do {
 pub enum Ended {
     No,
     Yes,
-    StartedAgain,
+    /// `false`: not each of them.
+    StartedAgain(bool),
 }
 /// News from threads.
 pub enum Told {
@@ -277,17 +278,20 @@ impl App {
                 if !again::allowed(&main) {
                     return self.say(tr("Windows did not allow it"), &name);
                 }
-                let ways = again::read(&main);
+                let Some(ways) = again::read(&main) else { return self.say(tr("Windows did not allow it"), &name) };
                 self.close_program(&p);
                 let link = self.link.clone();
                 util::thread("restart", move || {
-                    let ended = match os::ended(&main, Duration::from_secs(15)) {
-                        false => Ended::No,
+                    let ended = os::ended(&main, Duration::from_secs(15)).then(|| {
                         // Each of them, for two profiles of a browser may be two programs.
-                        true if ways.is_some_and(|w| w.into_iter().map(again::Again::start).fold(false, |a, b| a | b)) => Ended::StartedAgain,
-                        true => Ended::Yes,
-                    };
-                    link.send(Msg::Program(Told::Closed(ended, id, name)));
+                        let started: Vec<bool> = ways.into_iter().filter_map(again::Way::start).collect();
+                        if started.contains(&true) {
+                            Ended::StartedAgain(!started.contains(&false))
+                        } else {
+                            Ended::Yes
+                        }
+                    });
+                    link.send(Msg::Program(Told::Closed(ended.unwrap_or(Ended::No), id, name)));
                 });
             }
             Do::Slow(p) => {
@@ -312,10 +316,13 @@ impl App {
     pub fn program_told(&mut self, told: Told) {
         match told {
             Told::Closed(Ended::Yes, id, _) => self.act(Act::Launch(id), self.keyboard()),
-            Told::Closed(Ended::StartedAgain, id, _) => {
+            Told::Closed(Ended::StartedAgain(each), id, name) => {
                 self.expect();
                 self.close(false);
                 self.starts(&id);
+                if !each {
+                    self.say(tr("Windows did not allow it"), &name);
+                }
             }
             Told::Closed(Ended::No, _, name) => self.say(&tr("{} is still open").replace("{}", &name), tr("It may be asking whether to save something")),
             Told::Changed if self.waiting(Tick::Stats) => self.later(Tick::Stats, 0),

@@ -527,14 +527,15 @@ impl Slowed {
     }
     /// `slow` does it and says how that one was, or nothing if it could not. Returns whether it worked for any.
     pub fn slow(&mut self, all: &[Instance], mut slow: impl FnMut(Instance) -> Option<Was>) -> bool {
-        // One that a slow process has started was slow from the beginning.
-        let usual = all.iter().find_map(|i| self.0.get(i)).copied();
+        // One that a slow process has started has its priority from there. Windows does not hand on the efficiency setting.
+        let usual = all.iter().find_map(|i| self.0.get(i)).map(|w| w.priority);
         for i in all {
             if self.0.contains_key(i) {
                 continue;
             }
             if let Some(was) = slow(*i) {
-                self.0.insert(*i, usual.filter(|_| was.priority == Self::IDLE).unwrap_or(was));
+                let priority = usual.filter(|_| was.priority == Self::IDLE).unwrap_or(was.priority);
+                self.0.insert(*i, Was { priority, ..was });
             }
         }
         all.iter().any(|i| self.0.contains_key(i))
