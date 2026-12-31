@@ -3,7 +3,7 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
-## Next
+## 0.7.107
 
 ### Added
 
