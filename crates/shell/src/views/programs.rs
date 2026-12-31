@@ -11,7 +11,7 @@ use smooth_compose::hold::Filling;
 use smooth_compose::painter::Shared;
 use smooth_compose::Painter;
 use smooth_core::color::Color;
-use smooth_core::i18n::{pair, span, tr};
+use smooth_core::i18n::{hours, pair, tr};
 use smooth_core::programs::{fit, known, load, memory, Aside, Kind, Label, Part};
 use smooth_core::{rect, Rect};
 use smooth_platform::stats::{may_end, By, Process};
@@ -95,10 +95,18 @@ fn stripe(ui: &mut Ui, r: Rect, all: &[Share]) {
 }
 fn legend(ui: &mut Ui, r: Rect, all: &[Share]) {
     const SIGN: f32 = 8.0;
+    const APART: f32 = 18.0;
     let c = ui.c;
+    // Two columns of the same width, unless the words of the first need more and the second has it.
+    let wants = |column: usize| {
+        let one = |s: &Share| SIGN + 7.0 + ui.p.measure(s.0, 12.0, 400) + 8.0 + ui.p.measure(&s.2, 12.0, 600) + 2.0;
+        all.iter().skip(column).step_by(2).map(one).fold(0.0, f32::max)
+    };
+    let half = (r.w - APART) / 2.0;
+    let first = wants(0).min(r.w - APART - wants(1)).max(half);
     for (i, (name, _, says, ink)) in all.iter().enumerate() {
-        let w = (r.w - 22.0) / 2.0;
-        let mut q = rect(r.x + (i % 2) as f32 * (w + 22.0), r.y + (i / 2) as f32 * 22.0, w, 22.0);
+        let (x, w) = if i % 2 == 0 { (r.x, first) } else { (r.x + first + APART, r.w - APART - first) };
+        let mut q = rect(x, r.y + (i / 2) as f32 * 22.0, w, 22.0);
         let sign = q.cut_left(SIGN).center(SIGN, SIGN);
         match ink {
             Ink::Plain(col) => ui.p.fill(sign, 2.0, *col),
@@ -147,13 +155,13 @@ pub fn memory_card(ui: &mut Ui, a: &mut Rect) {
     card(ui, a, &all, |ui, mut q| {
         let ring = q.cut_left(56.0);
         ui.p.ring(ring.cx(), ring.cy(), 24.0, 6.0, v, load_color(&c, v), c.track);
-        q.cut_left(14.0);
+        q.cut_left(13.0);
         let (says, what) = (percent(v), tr("in use"));
         let wide = ui.p.measure(&says, 26.0, 600).max(ui.p.measure(what, 12.5, 400)) + 4.0;
         let t = q.cut_left(wide.min(q.w));
         ui.text(&says, rect(t.x, t.cy() - 25.0, t.w, 32.0), 26.0, 600, c.text);
         ui.text(what, rect(t.x, t.cy() + 7.0, t.w, 18.0), 12.5, 400, c.dim);
-        q.cut_left(8.0);
+        q.cut_left(4.0);
         give_back(ui, q);
     });
 }
@@ -183,13 +191,13 @@ fn give_back(ui: &mut Ui, room: Rect) {
     }
     let (c, much) = (ui.c, bytes(cache / GB * GB));
     let whole = tr("Give back {}").replace("{}", &much);
-    let wide = |t: &str| ui.p.measure(t, 12.0, 600).ceil() + 1.0 + 12.0 + 6.0 + 20.0;
+    let wide = |t: &str| ui.p.measure(t, 12.0, 600).ceil() + 1.0 + 12.0 + 6.0 + 18.0;
     // In a language that needs more room the bubble says the rest.
     let says = if wide(&whole) <= room.w { &whole } else { &much };
     let w = wide(says).min(room.w);
     let r = rect(room.right() - w, room.cy() - 15.0, w, 30.0);
     ui.plate(r, 12.0, c.track);
-    let mut q = r.inset(10.0, 0.0);
+    let mut q = r.inset(9.0, 0.0);
     ui.p.icon(g::SHIELD, q.cut_left(12.0), 12.0, c.accent);
     q.cut_left(6.0);
     ui.text(says, q, 12.0, 600, c.text);
@@ -261,7 +269,7 @@ fn row(ui: &mut Ui, whole: Rect, p: &Process, by: By, why: Option<&Aside>) {
         _ => amount(by, p.memory, p.cpu, p.gpu),
     };
     let more = match why {
-        Some(Aside::Idle(_, secs)) => span(secs / 3600 * 3600),
+        Some(Aside::Idle(_, secs)) => hours(*secs),
         _ if !p.server.is_empty() && !p.all.is_empty() && known(&p.exe).is_some() => tr("app and server").into(),
         _ if p.count() > 1 => p.count().to_string(),
         _ => String::new(),

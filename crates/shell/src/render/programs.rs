@@ -35,17 +35,17 @@ pub fn demo(st: &mut State) {
         t3,
         defender,
         one(4000, r"C:\Program Files\Everything\Everything.exe", 1, 374, 0.002),
-        one(5000, r"C:\Program Files\ChatGPT\ChatGPT.exe", 16, 336, 0.004),
+        one(5000, r"C:\Program Files\ChatGPT\ChatGPT.exe", 16, 336, 0.061),
         one(6000, r"C:\Program Files\Proton\VPN\ProtonVPN.exe", 1, 305, 0.003),
         one(7000, r"C:\Program Files\Spotify\Spotify.exe", 6, 199, 0.001),
-        one(8000, r"C:\Program Files\Discord\Discord.exe", 6, 150, 0.001),
+        one(8000, r"C:\Program Files\Discord\Discord.exe", 6, 150, 0.029),
     ];
     for (path, name) in [("zen.exe", "Zen"), ("ProtonVPN.exe", "Proton VPN")] {
         let exe = st.top.iter().map(|p| p.exe.clone()).find(|e| e.ends_with(path));
         st.names.extend(exe.map(|e| (e, name.into())));
     }
     (st.stats.mem_used, st.stats.mem_total, st.stats.cache) = (281 * TENTH, 319 * TENTH, 135 * TENTH);
-    st.stats.programs = (60 * TENTH, 0.26);
+    st.stats.programs = (60 * TENTH, 0.29);
 }
 fn path(st: &State, name: &str) -> String {
     st.top.iter().map(|p| p.exe.clone()).find(|e| e.contains(name)).unwrap_or_default()
@@ -68,7 +68,7 @@ pub fn staged(st: &mut State, name: &str) -> What {
         "cpu-open" => st.programs.open = Some(path(st, "zen")),
         "cpu-busy" => {
             st.programs.aside = [("ChatGPT", 0.064), ("Discord", 0.031)].map(|(p, a)| Aside::Busy(path(st, p), a)).into();
-            st.programs.over = Some((path(st, "Everything"), false));
+            st.programs.over = Some((path(st, "ChatGPT"), false));
         }
         "memory-open" => st.programs.open = Some(path(st, "T3 Code")),
         "memory-idle" => {

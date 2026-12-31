@@ -562,6 +562,10 @@ pub fn weekday_and_day(w: usize, day: &str, month: &str) -> String {
 pub fn span(secs: i64) -> String {
     duration_units(crate::date::span(secs))
 }
+/// Whole hours only, for what is not worth counting closer.
+pub fn hours(secs: i64) -> String {
+    duration_units(format!("{}h", secs / 3600))
+}
 pub fn exact(secs: i64) -> String {
     duration_units(crate::date::exact(secs))
 }
