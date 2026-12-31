@@ -9,7 +9,7 @@ use crate::surface::Cx;
 use crate::ui::*;
 use smooth_compose::hold::Filling;
 use smooth_compose::painter::Shared;
-use smooth_compose::Painter;
+use smooth_compose::{Align, Painter};
 use smooth_core::color::Color;
 use smooth_core::i18n::{hours, pair, tr};
 use smooth_core::programs::{fit, known, load, memory, Aside, Kind, Label, Part};
@@ -159,7 +159,7 @@ pub fn memory_card(ui: &mut Ui, a: &mut Rect) {
         let (says, what) = (percent(v), tr("in use"));
         let wide = ui.p.measure(&says, 26.0, 600).max(ui.p.measure(what, 12.5, 400)) + 4.0;
         let t = q.cut_left(wide.min(q.w));
-        ui.text(&says, rect(t.x, t.cy() - 25.0, t.w, 32.0), 26.0, 600, c.text);
+        ui.number("held", &says, rect(t.x, t.cy() - 25.0, t.w, 32.0), Ui::style(26.0, 600, c.text, Align::Left));
         ui.text(what, rect(t.x, t.cy() + 7.0, t.w, 18.0), 12.5, 400, c.dim);
         q.cut_left(4.0);
         give_back(ui, q);
@@ -178,7 +178,7 @@ pub fn cpu_card(ui: &mut Ui, a: &mut Rect) {
     };
     let all: Vec<Share> = named.into_iter().zip(parts).enumerate().map(one).collect();
     card(ui, a, &all, |ui, mut q| {
-        ui.text(&percent(st.stats.cpu), q.cut_left(86.0), 26.0, 600, c.text);
+        ui.number("load", &percent(st.stats.cpu), q.cut_left(86.0), Ui::style(26.0, 600, c.text, Align::Left));
         curve(ui, q, &st.cpu, 60, 2.0);
     });
 }
