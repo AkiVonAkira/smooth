@@ -16,6 +16,11 @@ upstream comes from `CHANGELOG.md` by itself.
 
 - The games you played last are at the top of the Steam panel.
 
+### Fixed
+
+- "End task" on an app no longer ends programs whose windows are only on another virtual desktop, where Windows is set
+  to leave those off the taskbar. A program with windows on both desktops is still ended as a whole.
+
 ## 0.7.202
 
 ### Fixed
