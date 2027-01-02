@@ -1,6 +1,6 @@
 # Kayzel's changes to smooth
 
-This is [fursonek/smooth](https://github.com/fursonek/smooth) with the changes below. `main` here carries them. The last upstream version in it is `0b93af734ee2cc3ff02f89d10e24eb874bd22107`.
+This is [fursonek/smooth](https://github.com/fursonek/smooth) with the changes below. `main` here carries them. The last upstream version in it is `ab01cff09f4b0603bb0640538bc5282001fb2d7b`.
 
 This file is for whoever brings in upstream's updates. Keep it under 2,500 words. Longer notes go in `docs/fork/<topic>.md`, linked from their row.
 
@@ -50,7 +50,6 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | Win+X opens our menu, and its letters choose an entry, from [#1948](https://github.com/fursonek/smooth/pull/1948) ([details](docs/fork/taken-in.md)) | `crates/shell/src/input.rs` | `letters_choose_an_entry_of_the_system_menus` |
 | Clicks on tray icons of programs that only have a hidden panel arrive, from [#1862](https://github.com/fursonek/smooth/pull/1862) ([details](docs/fork/taken-in.md)) | `crates/shell/src/acts.rs`, `crates/shell/src/app.rs` | `tray_menu_helpers_distinguish_popups_from_regular_windows` |
 | The Win key opens our Start over windows of an administrator, from [#1925](https://github.com/fursonek/smooth/pull/1925) ([details](docs/fork/taken-in.md)) | `crates/platform/src/keys.rs`, `crates/platform/src/wins.rs`, `crates/shell/src/app.rs` | none: needs a window of an administrator. Look whether `Hook` in `keys.rs` still asks before Windows does |
-| A full-screen window that cannot be seen does not hide the bar, from [#1930](https://github.com/fursonek/smooth/pull/1930) ([details](docs/fork/taken-in.md)) | `crates/platform/src/taskbar.rs`, `crates/platform/src/wins.rs` | `a_game_that_keeps_its_frame_is_full_screen_when_windows_says_so` |
 | Style of the cover in the pill, from [#1766](https://github.com/fursonek/smooth/pull/1766) ([details](docs/fork/taken-in.md)) | `crates/core/src/config.rs`, `crates/shell/src/views/bar.rs` | `the_cover_is_a_small_picture_until_asked` |
 | Numbers on the bar and in our panels roll, from [#1909](https://github.com/fursonek/smooth/pull/1909) ([details](docs/fork/taken-in.md)) | `crates/shell/src/rolling.rs`, `crates/compose/src/painter.rs`, `crates/shell/src/views/programs.rs` | `a_rolling_digit_starts_and_stops_sharp`, `leading_places_and_neighbours_share_a_motion_setting` |
 | Wallpaper Engine in the wallpaper panel, with a map of the screens to choose the one that changes, from [#1684](https://github.com/fursonek/smooth/pull/1684) ([details](docs/fork/taken-in.md)) | `crates/core/src/wallpaper_engine.rs`, `crates/platform/src/wallpaper_engine.rs`, `crates/shell/src/views/widgets.rs` | `parses_project_and_picks_preview`, `a_screen_goes_by_the_number_wallpaper_engine_gave_it`, `another_screen_can_be_chosen_on_the_map` |
@@ -65,6 +64,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | Notifications as a pill at the top edge with a ring that runs empty, from [#865](https://github.com/fursonek/smooth/pull/865), [26](https://github.com/123gg456atonix/smooth/pull/26) ([details](docs/fork/taken-in.md)) | `crates/shell/src/views/note.rs`, `crates/compose/src/parts.rs` | `a_card_in_a_corner_is_clear_of_the_bar` |
 | An island for Steam, from [24](https://github.com/123gg456atonix/smooth/pull/24) ([details](docs/fork/taken-in.md)) | `crates/core/src/steam.rs`, `crates/platform/src/steam.rs`, `crates/shell/src/views/steam.rs` | `reads_a_library_from_its_files`, `the_panel_fits_the_games_and_the_screen` |
 | Downloads of browsers and Steam in the pill, from [21](https://github.com/123gg456atonix/smooth/pull/21) ([details](docs/fork/taken-in.md)) | `crates/platform/src/loading.rs`, `crates/shell/src/views/bar.rs` | `a_file_that_grows_is_under_way`, `a_download_goes_before_music_but_a_game_does_not` |
+| Alt+Tab goes back to programs like Cheat Engine, whose seen window belongs to an empty one, and gives the seen one the keyboard | `listed_for` in `crates/core/src/tasks.rs`, called in `activated` in `crates/shell/src/app.rs`; `to_front` in `crates/platform/src/wins.rs` | `a_window_that_only_belongs_to_a_listed_one_counts_for_it` |
 
 ## Where upstream changed the same thing
 
@@ -78,6 +78,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | Upstream shows no recent apps on a bar with "Only its own" apps | The same here, until a number is set for that screen alone |
 | New texts have to be in all languages | Texts that only the fork has stay English and do not go through `tr`, so that the language files do not clash |
 | New shapes that upstream paints with `ui.p.fill` and a fixed radius | Ours: take the radius from `ui.shape(r, radius)`, or the light over them has other corners than they have |
+| Upstream rounds the highlights on the bar by "Round corners" afterwards, in `draw` of `views/bar.rs` (#2286) | Ours, `views/nest.rs`. Both together round them twice. Their test stays |
 | The version in `Cargo.toml` | Ours, see Release |
 
 ## Checks before every release

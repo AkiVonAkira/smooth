@@ -9,7 +9,6 @@ theirs wins and the row goes.
 | [Letters under Win+X](https://github.com/fursonek/smooth/pull/1948) | Suraj Shankhpal | Nothing |
 | [Clicks on tray icons](https://github.com/fursonek/smooth/pull/1862) | souryy | Nothing |
 | [Win key over windows of an administrator](https://github.com/fursonek/smooth/pull/1925) | Sai3Karthi | Nothing |
-| [Full-screen windows nobody can see](https://github.com/fursonek/smooth/pull/1930) | Rene Guerrero Perez | Nothing |
 | [Cover art in the pill](https://github.com/fursonek/smooth/pull/1766) | spoonkuh | Nothing |
 | [Rolling digits](https://github.com/fursonek/smooth/pull/1909) | Querido-Fue | The large numbers of our memory and processor panels roll too |
 | [Wallpaper Engine](https://github.com/fursonek/smooth/pull/1684) | 123gg456 | Nothing |

@@ -76,7 +76,7 @@ fn a_row_that_ended_keeps_its_places_and_does_nothing() {
 #[test]
 fn the_pointer_counts_once_it_has_moved() {
     let mut from = Some((500, 900));
-    let mut moved = |at| crate::input::pointer_moved(&mut from, at);
+    let mut moved = |at| smooth_core::tasks::pointer_moved(&mut from, at);
     assert!(!moved((500, 900)) && !moved((502, 901)), "it is where it clicked, and a hand is never quite still");
     assert!(moved((500, 880)) && moved((500, 900)), "from then on it counts wherever it is");
 }

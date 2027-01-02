@@ -1125,7 +1125,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 ui.p.fill(line, 0.5, c.track);
             }
             if title > 0.0 {
-                ui.text(&name, rect(r.right() - 2.0, r.y, title - 6.0, r.h), 12.5, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
+                ui.out.sprites.push(Sprite {
+                    key: format!("title:{key}"),
+                    r: rect(r.right() - 2.0, r.y, title - 6.0, r.h),
+                    draw: Drawn::Label(name.clone(), if on { 600 } else { 400 }, if on { c.text } else { c.dim }),
+                    badge: None,
+                    magnify: false,
+                });
             }
             let alert = st.alert(t);
             let open = if t.windows.is_empty() || key != t.id { String::new() } else { comma().to_string() + &plural(t.windows.len() as u64, "window", "windows") };
@@ -1296,6 +1302,12 @@ pub fn by_word(ui: &Ui, t: &smooth_platform::media::Track, l: &smooth_core::lyri
     }
     Some(sung)
 }
+/// Whether the pill keeps room for the words: while they play, and while they are still being fetched. A song without
+/// lyrics goes back to its title.
+pub fn lyric_room(st: &State) -> bool {
+    let waiting = st.cfg.pill.lyrics && st.music().is_some_and(|t| t.playing && t.duration > 0.0) && st.lyrics.is_none();
+    singing(st) || waiting
+}
 fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     let sings = st.line().and_then(|i| st.lyrics.as_ref()?.get(i)).filter(|l| !l.text.is_empty());
     let line = sings.map(|l| l.text.as_str());
@@ -1316,14 +1328,32 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let now = st.pill(ctx.monitor);
-    let wide = if matches!(now, Pill::Volume | Pill::Light | Pill::Keyboard | Pill::Hint) {
+    let level = matches!(now, Pill::Volume | Pill::Light);
+    // From an upright bar it comes out over the windows, where nobody has a place to keep.
+    let free = level && st.pill_lies(ctx.monitor);
+    let wide = if !free && (level || matches!(now, Pill::Keyboard | Pill::Hint)) {
         let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h, down: false };
         says(&mut below, st, ctx, st.pill_below(ctx.monitor), 0.0);
         below.x.ceil()
     } else {
         0.0
     };
-    says(f, st, ctx, now, wide);
+    let small = level && !free && wide - 46.0 - behind(f) < LINE;
+    // Where there was nothing, it has to come out anyway.
+    if small && !(st.cfg.pill.at_rest == AtRest::Nothing && st.pill_below(ctx.monitor) == Pill::Idle) {
+        let side = (wide - PILL_H).max(0.0) / 2.0;
+        f.gap(side);
+        brief(f, st, now);
+        f.gap(side);
+    } else {
+        says(f, st, ctx, now, wide);
+    }
+}
+/// The shortest line that still shows how much. Below that a ring does.
+const LINE: f32 = 40.0;
+/// What the number behind the line takes.
+fn behind(f: &Flow) -> f32 {
+    29.0 + f.wide("100%", 13.0, 600).ceil()
 }
 fn media_keys(f: &mut Flow, st: &State, t: &smooth_platform::media::Track, step: f32) {
     let c = f.c;
@@ -1442,7 +1472,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 let from = f.x;
                 let seeks = cfg.beside == Beside::Playback && t.duration > 0.0;
                 let up = if seeks { -3.0 } else { 0.0 };
-                if singing(st) {
+                if lyric_room(st) {
                     f.add(LYRIC.min(ctx.w * 0.23), |ui, r| sung(ui, st, t, r.offset(0.0, up)));
                 } else {
                     f.add(shown, |ui, r| song(ui, st, t, r.offset(0.0, up)));
@@ -1808,8 +1838,8 @@ fn hint(f: &mut Flow, glyph: char, what: &str, how: &str, wide: f32) {
 /// A line that shows how much, and the number.
 fn level(f: &mut Flow, v: f32, wide: f32) {
     let c = f.c;
-    let room = wide - f.x - 29.0 - f.wide("100%", 13.0, 600).ceil();
-    f.add(if room < 80.0 { 130.0 } else { room }, |ui, r| {
+    let room = wide - f.x - behind(f);
+    f.add(if room < LINE { 130.0 } else { room }, |ui, r| {
         let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
         ui.p.fill(b, 3.0, c.track);
         ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
@@ -1870,21 +1900,87 @@ mod tests {
     }
 
     #[test]
+    fn the_music_pill_keeps_the_lyric_width_while_the_words_are_fetched() {
+        use super::*;
+        use smooth_core::lyrics::Line;
+        use smooth_platform::media::Track;
+        let mut st = State::new(Default::default(), plain());
+        st.cfg.pill.lyrics = true;
+        st.track = Some(Track {
+            app: "player".into(),
+            title: "Song".into(),
+            artist: "Artist".into(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 180.0,
+            at: std::time::Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: true,
+            source: None,
+            sources: 1,
+        });
+        assert!(!singing(&st) && lyric_room(&st), "waiting for the lyrics keeps the lyric width");
+        st.lyrics = Some(vec![Line { at: 1.0, text: "la".into(), words: vec![] }].into());
+        assert!(singing(&st) && lyric_room(&st));
+        st.lyrics = Some(Vec::new().into());
+        assert!(!singing(&st) && !lyric_room(&st), "a song without lyrics goes back to its title");
+        st.lyrics = None;
+        st.track.as_mut().unwrap().playing = false;
+        assert!(!singing(&st) && !lyric_room(&st), "a paused song goes back to its title");
+    }
+
+    #[test]
+    fn highlights_are_as_round_as_the_island() {
+        use super::*;
+        let easel = crate::ui::tests::Easel::new();
+        let mut st = State::new(Default::default(), plain());
+        st.cfg.bar.recycle_bin = true;
+        let ctx = crate::ui::tests::screen(1080.0);
+        let mut glows = |i, corners| {
+            st.cfg.look.corners = corners;
+            let out = easel.draw(&st, ctx, (400.0, H), |ui| draw(ui, i));
+            out.spots.iter().filter_map(|s| s.glow).collect::<Vec<_>>()
+        };
+        // The pill is one button, the others hold several.
+        for i in [Island::Pill, Island::Apps, Island::Status] {
+            let full = glows(i, 100.0);
+            assert!(!full.is_empty() && full.iter().all(|r| *r > 0.0), "{i:?} {full:?}");
+            assert_eq!(glows(i, 50.0), full.iter().map(|r| r * 0.5).collect::<Vec<_>>(), "{i:?}");
+            assert!(glows(i, 0.0).iter().all(|r| *r == 0.0), "{i:?}");
+        }
+    }
+
+    #[test]
     fn the_pill_keeps_its_width_while_the_volume_is_turned() {
         use super::*;
+        use smooth_core::feeds::{Sky, Weather};
         let gfx = smooth_compose::Gfx::fonts().unwrap();
         let mut st = State::new(Default::default(), plain());
         let wide = |st: &State| size(st, &gfx, crate::ui::tests::screen(1080.0), Island::Pill).0;
-        for name in ["Ada", "A name that takes a good deal more room"] {
+        let soon = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        let check = |st: &mut State, what: &str| {
+            let rest = wide(st);
+            st.volume_until = soon;
+            assert_eq!(wide(st), rest, "volume over {what}");
+            (st.volume_until, st.light) = (None, soon.map(|t| (0.4, t)));
+            assert_eq!(wide(st), rest, "brightness over {what}");
+            st.light = None;
+        };
+        for rest in [AtRest::Greeting, AtRest::Date, AtRest::Dot] {
+            st.cfg.pill.at_rest = rest;
+            check(&mut st, &format!("{rest:?}"));
+        }
+        st.cfg.pill.at_rest = AtRest::Weather;
+        for sky in [Sky::Fog, Sky::Clear, Sky::Partly] {
+            st.weather = Some(Weather { at: (Date::new(2026, 5, 14), 989), temp: -7.0, feels: -9.0, wind: 14.0, humidity: 62.0, sky, day: true, air: None, hours: vec![], days: vec![] });
+            check(&mut st, &format!("{sky:?}"));
+        }
+        st.cfg.pill.at_rest = AtRest::Words;
+        for name in ["Hi", "Ada", "Back at two", "A name that takes a good deal more room"] {
             st.cfg.pill.words = name.into();
-            st.cfg.pill.at_rest = AtRest::Words;
-            let rest = wide(&st);
-            st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
-            assert!(wide(&st) >= rest - 0.5, "{name}");
-            if rest > 200.0 {
-                assert!((wide(&st) - rest).abs() <= 1.0, "{} is not {rest}", wide(&st));
-            }
-            st.volume_until = None;
+            check(&mut st, name);
         }
     }
     #[test]
@@ -2085,6 +2181,29 @@ mod tests {
         assert_eq!(look(100, false, true, false), (g::CHARGING[10], c.text), "full and plugged in all day is no news");
         assert_eq!(look(18, false, false, true), (g::SAVER[2], c.warn));
         assert_eq!(look(8, false, false, true), (g::SAVER[1], c.bad), "nearly empty counts for more");
+    }
+    #[test]
+    fn app_titles_move_as_keyed_label_sprites() {
+        use super::*;
+        let easel = crate::ui::tests::Easel::new();
+        let mut st = State::new(Default::default(), plain());
+        st.cfg.bar.titles = true;
+        st.cfg.bar.several = Several::Apart;
+        st.active = 1;
+        st.wins = vec![
+            smooth_platform::wins::Win { hwnd: 1, title: "Alpha".into(), aumid: String::new(), exe: String::new(), pid: 1, minimized: false, monitor: 0 },
+            smooth_platform::wins::Win { hwnd: 2, title: "Beta".into(), aumid: String::new(), exe: String::new(), pid: 2, minimized: false, monitor: 0 },
+        ];
+        st.tasks = vec![smooth_core::tasks::Task { id: "a".into(), windows: vec![1], ..Default::default() }, smooth_core::tasks::Task { id: "b".into(), windows: vec![2], ..Default::default() }];
+        let ctx = Ctx { apps: 2, monitor: 0, w: 1920.0, h: 1080.0 };
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let (w, h) = size(&st, &sh, ctx, Island::Apps);
+        let out = easel.draw(&st, ctx, (w, h), |ui| draw(ui, Island::Apps));
+        for (id, hwnd, title) in [("a", 1, "Alpha"), ("b", 2, "Beta")] {
+            let key = st.icon_of(id, hwnd);
+            assert!(out.sprites.iter().any(|s| s.key == key), "missing icon sprite for {title}");
+            assert!(out.sprites.iter().any(|s| s.key == format!("title:{key}") && !s.magnify && matches!(&s.draw, Drawn::Label(t, _, _) if t == title)), "missing label sprite for {title}");
+        }
     }
     #[test]
     fn codes_are_split_in_half() {

@@ -230,7 +230,7 @@ impl App {
     pub fn over_program(&mut self) {
         let at = self.pointer();
         // It still is where it clicked, and somebody who only looks wants to see the list move.
-        let points = crate::input::pointer_moved(&mut self.st.programs.from, at);
+        let points = smooth_core::tasks::pointer_moved(&mut self.st.programs.from, at);
         let places = [self.hover.filter(|_| points).and_then(|(w, s, p)| Some((w, s, p?))), self.focus];
         let over = places.into_iter().flatten().find_map(|(w, slot, p)| {
             let n = self.screens.iter().position(|s| s.input == w)?;

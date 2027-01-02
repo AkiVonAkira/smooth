@@ -5,7 +5,7 @@ Upstream lists six programs with a number each. Here the panels also say where a
 ## What it does
 
 - **The bar in the card.** Memory: programs, Windows, file cache, free. Processor: programs, Windows, free. The parts always add up to the whole. What the parts are is decided by `memory` and `load`; where a reading does not fit, "Windows" gives way first and never goes below zero.
-- **Real names.** A console host, `cmd`, `powershell` and the like are nobody's program, so the last program on the way to them has the row. Everything below `t3.exe` counts to the row of T3 Code while its window is there. `System`, `Registry`, `Memory Compression`, `Secure System` and the small parts that every sign-in has (`sihost`, `dllhost` and the like) are Windows and not in the list. `svchost` and what is behind the start menu or the search have a plain name in `known`.
+- **Real names.** A console host, `cmd`, `powershell` and the like are nobody's program, so the last program on the way to them has the row. What a launcher, a terminal or a shell started from another folder has a row of its own, as upstream does it (#1793). Everything below `t3.exe` counts to the row of T3 Code while its window is there. `System`, `Registry`, `Memory Compression`, `Secure System` and the small parts that every sign-in has (`sihost`, `dllhost` and the like) are Windows and not in the list. `svchost` and what is behind the start menu or the search have a plain name in `known`.
 - **An open row** shows the parts of a program, six at most.
 - **Not used for a while** (memory): the window was not in front for an hour. **Busy in the background** (processor): 3 % on average since the panel opened, at least five seconds. Three rows each. Not there: what is in front, plays something, runs as administrator or is not ours to end; for the memory also terminals and what works right now.
 - **Restart** reads the command line and the folder of each process with a window before it closes them, and starts them that way again, without the words that only hide a program at sign-in. If Windows does not tell how one was started, nothing is closed. Apps from the Store, and a process that another one in the same folder has started, go the way the bar starts any app.
@@ -38,7 +38,7 @@ Upstream's files call them in a few lines:
 | `core/src/stats.rs` | `owner` skips hosts, `top` uses `Family`, more fields in `Process`, `may_end` refuses T3's server |
 | `platform/src/stats.rs` | `Sampler::list` beside `top`, both on `samples`; more in `Ask` and `Stats` |
 | `shell/src/app.rs` | `listed_by`, `Tick::Held`, `Msg::Program`, `front` and `windows` where Windows tells of them, `closed` in `demand`, `leave` at the end |
-| `shell/src/input.rs` | `holds_key`, `let_key_go`, `holds_still`, `pointer_moved` open to its neighbours, `hold` in `feel`, `over_program`, `tapped`, `spend_finger` |
+| `shell/src/input.rs` | `holds_key`, `let_key_go`, `holds_still`, `hold` in `feel`, `over_program`, `tapped`, `spend_finger` |
 | `shell/src/views/widgets.rs` | the size and the drawing of the three panels; upstream's `big` and `top` are gone |
 | `shell/src/views/menu.rs`, `state.rs`, `acts.rs` | the menu of a program draws itself; upstream's question `Menu::End` is gone |
 | `platform/src/wins.rs` | `process`, and `process_aumid` is open to its neighbours |

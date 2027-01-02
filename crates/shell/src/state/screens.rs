@@ -85,11 +85,12 @@ impl State {
         };
         [(self.pins_of(from).map(str::to_owned), source), (self.pins_of(to).map(str::to_owned), target)]
     }
-    pub fn typed_with(&mut self, now: os::keyboard::Now) -> Option<String> {
+    pub fn typed_with(&mut self, now: os::keyboard::Now, notice: &mut smooth_core::keyboard::Notice) -> Option<String> {
         let was = std::mem::replace(&mut self.keyboard, now);
         let now = &self.keyboard;
-        // Another window may well have another language. That is no news, only a change is.
-        if !self.cfg.tells_keyboard() || was.id == 0 || was.id == now.id || was.window != now.window {
+        let show = notice.show(was.window, was.id, now.window, now.id, Instant::now());
+        // Another window may well have another language, or Windows may apply it moments after switching. That is no news, only a change is.
+        if !self.cfg.tells_keyboard() || !show {
             return None;
         }
         let name = now.layout().map_or(String::new(), |l| l.name.clone());
@@ -311,18 +312,23 @@ mod tests {
         (st.cfg.status.keyboard, st.cfg.pill.changes) = (Shows::Never, true);
         assert!(st.cfg.watches_keyboard(|| vec![1, 2]));
         let without = wide(&st);
-        assert_eq!(st.typed_with(now(7, 1)), None, "what it was at the start is no news");
-        assert_eq!(st.typed_with(now(7, 2)).as_deref(), Some("PL"));
+        let mut notice = smooth_core::keyboard::Notice::default();
+        let mut asked = |st: &mut State, now| {
+            notice.ask();
+            st.typed_with(now, &mut notice)
+        };
+        assert_eq!(asked(&mut st, now(7, 1)), None, "what it was at the start is no news");
+        assert_eq!(asked(&mut st, now(7, 2)).as_deref(), Some("PL"));
         assert!(st.pill(1) == Pill::Keyboard && wide(&st) == without, "and the bar still does not show it");
         st.hush();
-        assert_eq!(st.typed_with(now(8, 1)), None, "another window");
+        assert_eq!(asked(&mut st, now(8, 1)), None, "another window");
         st.cfg.pill.changes = false;
-        assert_eq!(st.typed_with(now(8, 2)), None);
+        assert_eq!(asked(&mut st, now(8, 2)), None);
         assert!(st.pill(1) != Pill::Keyboard);
         (st.cfg.pill.changes, st.cfg.status.keyboard_pill) = (true, false);
-        assert_eq!(st.typed_with(now(8, 1)), None);
+        assert_eq!(asked(&mut st, now(8, 1)), None);
         (st.cfg.pill.changes, st.cfg.status.keyboard_pill, st.cfg.status.keyboard) = (false, true, Shows::Auto);
-        assert_eq!(st.typed_with(now(8, 2)).as_deref(), Some("PL"));
+        assert_eq!(asked(&mut st, now(8, 2)).as_deref(), Some("PL"));
         assert!(wide(&st) > without);
     }
 }
