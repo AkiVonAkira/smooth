@@ -16,7 +16,7 @@ const TOP: f32 = 54.0;
 /// Four lines.
 const MOST: f32 = 68.0;
 
-const PILL: f32 = 58.0;
+pub const PILL: f32 = 58.0;
 const PILL_X: f32 = 67.0;
 const PILL_W: (f32, f32) = (248.0, 460.0);
 

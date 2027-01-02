@@ -3,6 +3,13 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## 0.7.202
+
+### Fixed
+
+- The shadow of a notification at the top is as round as the notification. With "Round corners" turned down it had
+  square corners that stuck out behind the round ends.
+
 ## 0.7.201
 
 ### Fixed

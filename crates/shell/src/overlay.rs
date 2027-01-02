@@ -125,6 +125,10 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
 fn centred(st: &State, w: &What) -> bool {
     *w == What::Start && st.cfg.search.start_at == StartAt::Middle
 }
+/// Whether its ends are half circles, whatever "Round corners" says. Its shadow has to be the same.
+fn is_round(st: &State, w: &What) -> bool {
+    *w == What::Note && st.cfg.alerts.card == Corner::Top
+}
 /// A centred Start keeps its top edge fixed while its height changes.
 fn popover_anchor(st: &State, w: &What, grow: (f32, f32)) -> (f32, f32) {
     if centred(st, w) {
@@ -256,6 +260,7 @@ pub struct Overlay {
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
+    round: GlassStyle,
     wall: Option<Layer>,
     lens: Lens,
     thumbs: Thumbs,
@@ -354,6 +359,7 @@ impl Overlay {
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st), edge.inward(-1.0))?,
+            round: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::round_shadow(st), edge.inward(-1.0))?,
             wall: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
@@ -403,6 +409,9 @@ impl Overlay {
     /// How strong the shadows are, and how round.
     fn shadow(st: &State) -> (f32, f32) {
         (if st.pal.edge.is_some() { 0.0 } else { st.cfg.look.shadows / 100.0 } * if st.pal.dark { 1.0 } else { 0.55 }, st.cfg.look.corners / 100.0)
+    }
+    fn round_shadow(st: &State) -> (f32, f32) {
+        (Self::shadow(st).0, views::note::PILL / 2.0 / GlassStyle::CORNER)
     }
     fn glow(st: &State) -> Color {
         st.pal.accent.alpha(0.55)
@@ -457,13 +466,15 @@ impl Overlay {
             }
             None => Backdrop::Live,
         };
+        self.round = GlassStyle::new(&self.gfx, backdrop.clone(), self.scale, Self::round_shadow(st), self.edge.inward(-1.0))?;
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
         self.feel(st)?;
         let mut done = Ok(());
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             // As in `refresh`, one that fails does not keep the others from it.
-            done = done.and(s.redo(&cx, &self.style));
+            let style = if is_round(st, &s.what) { &self.round } else { &self.style };
+            done = done.and(s.redo(&cx, style));
         }
         if let Some(b) = &self.band {
             b.style(&self.style, &st.pal)?;
@@ -838,7 +849,8 @@ impl Overlay {
                         continue;
                     }
                     let make = || -> Result<Surface> {
-                        let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
+                        let style = if is_round(st, &p.what) { &self.round } else { &self.style };
+                        let s = Surface::new(&cx, style, size, &p.what, r, anchor)?;
                         // A notification must not cover what somebody has opened.
                         let all = self.panels.Children()?;
                         if p.what == What::Note {
@@ -1731,6 +1743,17 @@ mod tests {
             st.cfg.bar.edge = edge;
             assert_eq!([What::Home, What::Quick(Quick::Main), What::Widget(Island::Cpu)].map(|w| grows_from(&st, &w)), [None; 3]);
         }
+    }
+    #[test]
+    fn the_shadow_of_a_notification_at_the_top_is_as_round_as_it_is() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        (st.cfg.alerts.card, st.cfg.look.corners) = (Corner::Top, 35.0);
+        assert!(is_round(&st, &What::Note) && !is_round(&st, &What::Home));
+        let (shadow, glass) = (Overlay::round_shadow(&st).1 * GlassStyle::CORNER, views::radius(&st, &What::Note, (300.0, views::note::PILL)));
+        assert!((shadow - glass).abs() < 0.01, "{shadow} {glass}");
+        st.cfg.alerts.card = Corner::TopRight;
+        assert!(!is_round(&st, &What::Note), "in a corner it follows the setting");
     }
     #[test]
     fn a_floating_home_panel_lies_in_the_middle_of_the_screen() {
