@@ -434,46 +434,43 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32
 
 pub struct Countdown {
     pub visual: ShapeVisual,
-    arcs: [CompositionRoundedRectangleGeometry; 2],
+    done: CompositionRoundedRectangleGeometry,
+    size: Vector2,
 }
 impl Countdown {
-    pub fn new(gfx: &Gfx, (r, radius): (Rect, f32), stroke: f32, col: Color) -> Result<Countdown> {
+    pub fn new(gfx: &Gfx, r: Rect, col: Color, rtl: bool) -> Result<Countdown> {
         let c = &gfx.compositor;
-        let side = r.w + stroke * 4.0;
-        let visual = c.CreateShapeVisual()?;
-        visual.SetSize(v2(side, side))?;
-        visual.SetOffset(v3(r.x - stroke * 2.0, r.y - stroke * 2.0))?;
-        let arc = |width: f32, alpha: f32| -> Result<CompositionRoundedRectangleGeometry> {
+        let (visual, size) = (c.CreateShapeVisual()?, v2(r.w, r.h));
+        visual.SetSize(size)?;
+        visual.SetOffset(v3(r.x, r.y))?;
+        if rtl {
+            visual.SetCenterPoint(v3(r.w / 2.0, 0.0))?;
+            visual.SetScale(Vector3 { X: -1.0, Y: 1.0, Z: 1.0 })?;
+        }
+        let line = |alpha: f32| -> Result<CompositionRoundedRectangleGeometry> {
             let g = c.CreateRoundedRectangleGeometry()?;
-            g.SetSize(v2(r.w, r.h))?;
-            g.SetCornerRadius(v2(radius, radius))?;
+            g.SetSize(size)?;
+            g.SetCornerRadius(v2(r.h / 2.0, r.h / 2.0))?;
             let s = c.CreateSpriteShapeWithGeometry(&g)?;
-            s.SetStrokeThickness(width)?;
-            s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
-            s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
-            s.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(col.alpha(alpha)))?)?;
-            s.SetOffset(v2(stroke * 2.0, stroke * 2.0))?;
+            s.SetFillBrush(&c.CreateColorBrushWithColor(ui_color(col.alpha(alpha)))?)?;
             visual.Shapes()?.Append(&s)?;
             Ok(g)
         };
-        arc(stroke, 0.16)?;
-        let arcs = [arc(stroke * 2.4, 0.22)?, arc(stroke, 1.0)?];
-        Ok(Countdown { visual, arcs })
+        line(0.16)?;
+        let done = line(1.0)?;
+        Ok(Countdown { visual, done, size })
     }
     pub fn run(&self, left: Duration, all: Duration, still: bool) -> Result<()> {
         if still {
             return Ok(());
         }
         let c = self.visual.Compositor()?;
-        let linear = c.CreateLinearEasingFunction()?;
-        for g in &self.arcs {
-            let a = c.CreateScalarKeyFrameAnimation()?;
-            a.InsertKeyFrame(0.0, (left.as_secs_f32() / all.as_secs_f32()).min(1.0))?;
-            a.InsertKeyFrameWithEasingFunction(1.0, 0.0, &linear)?;
-            a.SetDuration(span(left.max(Duration::from_millis(1))))?;
-            g.StartAnimation(h!("TrimEnd"), &a)?;
-        }
-        Ok(())
+        let a = c.CreateVector2KeyFrameAnimation()?;
+        let gone = 1.0 - (left.as_secs_f32() / all.as_secs_f32()).min(1.0);
+        a.InsertKeyFrame(0.0, v2((self.size.X * gone).max(self.size.Y), self.size.Y))?;
+        a.InsertKeyFrameWithEasingFunction(1.0, self.size, &c.CreateLinearEasingFunction()?)?;
+        a.SetDuration(span(left.max(Duration::from_millis(1))))?;
+        self.done.StartAnimation(h!("Size"), &a)
     }
 }
 

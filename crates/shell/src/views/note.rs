@@ -17,7 +17,7 @@ const TOP: f32 = 54.0;
 const MOST: f32 = 68.0;
 
 pub const PILL: f32 = 58.0;
-const PILL_X: f32 = 67.0;
+const PILL_X: f32 = 60.0;
 const PILL_W: (f32, f32) = (248.0, 460.0);
 
 /// What it says, and where a click on it leads.
@@ -72,14 +72,9 @@ fn pill(ui: &mut Ui, t: &Toast) {
     let s = ui.spot(a, &label, a.h / 2.0, act);
     s.take = super::bar::offered(st);
     s.alt = about(st, n, t.to == To::Flash).unwrap_or(Act::None);
-    let ring = rect(10.0, 0.0, 44.0, a.h).center(44.0, 44.0);
-    ui.out.countdown = Some(((ring, ui.nest.fit(ring, ring.h / 2.0)), t.until));
-    let b = ring.center(28.0, 28.0);
-    match &t.to {
-        To::File(p) => ui.picture(&IconRef::File(p.clone()), b),
-        _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, b),
-        _ => face(ui, t, b),
-    }
+    let x = super::radius(st, &What::Note, (a.w, a.h)).max(12.0);
+    ui.out.countdown = Some((rect(x, a.h - 5.0, a.w - 2.0 * x, 2.5), t.until));
+    face(ui, t, rect(13.0, 0.0, 34.0, a.h));
     let (title, body, buttons) = lines(ui.p.shared(), t);
     let w = a.w - PILL_X - buttons;
     if body.is_empty() {

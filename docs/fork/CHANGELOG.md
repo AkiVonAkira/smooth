@@ -7,8 +7,12 @@ upstream comes from `CHANGELOG.md` by itself.
 
 ### Fixed
 
-- A notification at the top follows "Round corners", and so do its shadow and the line that runs empty. It was always
-  fully round, with the corners of a squarer shadow sticking out behind it.
+- A notification at the top follows "Round corners", and so does its shadow. It was always fully round, with the corners
+  of a squarer shadow sticking out behind it.
+
+### Changed
+
+- A line along the bottom of that notification fills until it goes. It takes the place of the ring around the icon.
 
 ## 0.7.201
 
