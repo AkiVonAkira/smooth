@@ -736,17 +736,13 @@ impl App {
             Act::Program(exe, args) => {
                 self.expect();
                 self.close(false);
-                util::thread("open", move || {
-                    util::run(&exe, &args, false);
-                });
+                let link = self.link.clone();
+                util::thread("open", move || tell(&link, util::run(&exe, &args, false), named(&exe)));
             }
             Act::Game(id) => {
                 let open: Vec<(isize, &str)> = self.st.wins.iter().map(|w| (w.hwnd, w.exe.as_str())).collect();
                 match smooth_core::tasks::to_show(&self.st.steam.windows(&id, &open), self.st.active) {
-                    Some(w) => {
-                        self.close(false);
-                        wins::activate(w);
-                    }
+                    Some(w) => self.pick_window(w),
                     // Running without a window: Steam knows better what to do.
                     None => self.launch(crate::views::steam::app(&id), false),
                 }

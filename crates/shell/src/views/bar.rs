@@ -1947,7 +1947,9 @@ mod tests {
         for i in [Island::Pill, Island::Apps, Island::Status] {
             let full = glows(i, 100.0);
             assert!(!full.is_empty() && full.iter().all(|r| *r > 0.0), "{i:?} {full:?}");
-            assert_eq!(glows(i, 50.0), full.iter().map(|r| r * 0.5).collect::<Vec<_>>(), "{i:?}");
+            // How far they follow depends on how close they are to the edge, see `nest.rs`.
+            let half = glows(i, 50.0);
+            assert!(half.len() == full.len() && half.iter().zip(&full).all(|(h, f)| *h > 0.0 && h < f), "{i:?} {half:?} {full:?}");
             assert!(glows(i, 0.0).iter().all(|r| *r == 0.0), "{i:?}");
         }
     }

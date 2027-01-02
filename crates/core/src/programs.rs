@@ -93,10 +93,9 @@ impl<'a> Family<'a> {
     }
     /// The program whose row this one counts to.
     pub fn owner(&self, s: &'a Sample) -> &'a Sample {
-        match self.t3.filter(|_| self.served(s).is_some()) {
-            Some(app) => app,
-            None => crate::stats::owner(s, &self.all, self.windows),
-        }
+        let of = |s| crate::stats::owner(s, &self.all, self.windows);
+        // What the server runs in a shell stays with it, wherever that program is.
+        self.server(s).map_or_else(|| of(s), |server| self.t3.unwrap_or_else(|| of(server)))
     }
     /// The server of T3 that this one runs below, or is.
     pub fn server(&self, s: &'a Sample) -> Option<&'a Sample> {

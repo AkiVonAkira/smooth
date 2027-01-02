@@ -575,6 +575,8 @@ mod tests {
         let sh = shared();
         for i in [Island::Cpu, Island::Ai, Island::Wallpaper] {
             let (mut ctx, mut st) = screen(1920.0, 1080.0);
+            // With a short date or greeting the bar is narrower than the panel.
+            st.now = smooth_core::date::Date::new(2026, 12, 31).at(20 * 60);
             st.cfg.bar.order = vec![Island::Apps, Island::Pill, i, Island::Status];
             let row = islands(&st, &sh, &mut ctx, None);
             // Just too narrow for the button at rest.

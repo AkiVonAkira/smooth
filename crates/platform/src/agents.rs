@@ -174,7 +174,7 @@ mod tests {
         let rows = Db::open(Path::new(":memory:")).unwrap().rows(&std::ffi::CString::new(sql).unwrap(), 2).unwrap();
         assert_eq!(rows.len(), threads.len());
         for (id, _, status) in threads {
-            assert_eq!(rows.iter().find(|r| r[0] == id).unwrap()[5], status, "{id}");
+            assert_eq!(rows.iter().find(|r| r[0] == id).unwrap()[6], status, "{id}");
         }
     }
     #[test]

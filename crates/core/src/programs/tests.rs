@@ -72,6 +72,15 @@ fn what_a_hidden_console_runs_goes_by_its_own_name() {
     assert_eq!(rows(&console, &HashSet::new())[0].exe, "tool.exe");
 }
 #[test]
+fn what_the_server_runs_in_a_shell_stays_with_it_without_a_window() {
+    let all = [sample(10, 1, SERVER, 400), sample(11, 10, r"C:\Windows\pwsh.exe", 80), sample(12, 11, r"C:\Tools\claude.exe", 300)];
+    let of = rows(&all, &HashSet::new());
+    assert_eq!((of.len(), of[0].exe.as_str(), of[0].memory), (1, SERVER, 780 * MB));
+    // Beside it, a shell takes nothing along that is in another folder.
+    let all = [sample(11, 1, r"C:\Windows\pwsh.exe", 80), sample(12, 11, r"C:\Tools\claude.exe", 300)];
+    assert_eq!(rows(&all, &HashSet::new()).len(), 2);
+}
+#[test]
 fn the_server_counts_to_the_window_of_t3_but_is_never_ended_with_it() {
     let all = rows(&tree(), &windows());
     let t3 = row(&all, APP);
