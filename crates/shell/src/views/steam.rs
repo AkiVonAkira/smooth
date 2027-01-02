@@ -23,6 +23,8 @@ const MANY: usize = 7;
 /// A picture in the row of recent games, shaped like those of the store, and a line of text above a part of the list.
 const WIDE: f32 = 62.0;
 const TITLE: f32 = 26.0;
+/// Between the recent games and the covers.
+const APART: f32 = 20.0;
 pub const ROUND: f32 = 12.0;
 /// The downloads, the library, the friends and the full screen of the program itself.
 pub const DOWNLOADS: &str = "steam://open/downloads";
@@ -33,16 +35,16 @@ const BIG_PICTURE: &str = "steam://open/bigpicture";
 pub fn games(st: &State) -> Vec<&Game> {
     steam::arranged(&st.steam.games, &st.cfg.steam)
 }
-/// The row below the others. A list that is one row itself needs none.
+/// The row above the others. A list that is one row itself needs none.
 fn recent<'a>(st: &State, all: &[&'a Game], cols: usize) -> Vec<&'a Game> {
     let mut v = if st.cfg.steam.recent && all.len() > cols { steam::recent(all, st.now) } else { vec![] };
     v.truncate(cols);
     v
 }
-/// How high the list is, and where the row of recent games begins in it.
+/// How high the list is, and where the covers begin in it, below the recent games.
 fn list(st: &State, all: &[&Game], cols: usize) -> (f32, f32) {
-    let end = all.len().div_ceil(cols) as f32 * (TILE.1 + GAP);
-    (if recent(st, all, cols).is_empty() { end - GAP } else { end + TITLE + WIDE }, end)
+    let top = if recent(st, all, cols).is_empty() { 0.0 } else { TITLE + WIDE + APART };
+    (top + all.len().div_ceil(cols) as f32 * (TILE.1 + GAP) - GAP, top)
 }
 /// The name an app of Steam has everywhere else in Smooth.
 pub fn app(id: &str) -> String {
@@ -193,23 +195,23 @@ pub fn body(ui: &mut Ui) {
     let st = ui.st;
     let all = games(st);
     let cols = columns(all.len(), ui.ctx);
-    let low = EDGE + list(st, &all, cols).1;
+    let top = EDGE + list(st, &all, cols).1;
     let last = recent(st, &all, cols);
     if !last.is_empty() {
-        let line = rect(EDGE, low, cols as f32 * (TILE.0 + GAP) - GAP, TITLE - 8.0);
+        let line = rect(EDGE, EDGE, cols as f32 * (TILE.0 + GAP) - GAP, TITLE - 8.0);
         ui.text("Recently played", line, 12.5, 600, ui.c.dim);
     }
-    for (n, g) in all.into_iter().enumerate() {
-        let r = rect(EDGE + (n % cols) as f32 * (TILE.0 + GAP), EDGE + (n / cols) as f32 * (TILE.1 + GAP), TILE.0, TILE.1);
-        tile(ui, g, r);
-    }
     for (n, g) in last.into_iter().enumerate() {
-        let r = rect(EDGE + n as f32 * (TILE.0 + GAP), low + TITLE, TILE.0, WIDE);
+        let r = rect(EDGE + n as f32 * (TILE.0 + GAP), EDGE + TITLE, TILE.0, WIDE);
         spot(ui, g, r);
         if ui.p.sees(r) {
             cover(ui.p, &ui.c, st.icon(&format!("{BANNER}{}", g.id)).as_deref(), None, &g.name, r, 1.0);
             on(ui, g, r);
         }
+    }
+    for (n, g) in all.into_iter().enumerate() {
+        let r = rect(EDGE + (n % cols) as f32 * (TILE.0 + GAP), top + (n / cols) as f32 * (TILE.1 + GAP), TILE.0, TILE.1);
+        tile(ui, g, r);
     }
 }
 fn spot<'a>(ui: &'a mut Ui, g: &Game, r: Rect) -> &'a mut Spot {
@@ -315,11 +317,14 @@ mod tests {
         }
     }
     #[test]
-    fn recent_games_get_a_row_below_a_longer_list() {
+    fn recent_games_get_a_row_above_a_longer_list() {
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1400.0 };
         let mut st = state(7);
         let without = size(&st, ctx);
+        assert_eq!(list(&st, &games(&st), 5).1, 0.0);
         st.steam.games[3].played = st.now;
+        let (high, covers) = list(&st, &games(&st), 5);
+        assert!(covers >= TITLE + WIDE && high > covers + TILE.1, "the covers begin below it");
         assert!(size(&st, ctx).1 > without.1 && size(&st, ctx).0 == without.0);
         st.cfg.steam.recent = false;
         assert_eq!(size(&st, ctx), without);

@@ -32,6 +32,18 @@ pub(super) fn draw(v: &mut V) {
         v.hits.clear();
         ask(v, pick, name, all.len());
     }
+    if m.tip && m.menu.is_none() && m.ask.is_none() {
+        tip(v);
+    }
+}
+
+/// What a button without words does, below it or beside the strip at the side.
+fn tip(v: &V) {
+    let Some(h) = v.hits.iter().rfind(|h| h.tip && v.hovered(&h.act)) else { return };
+    let (w, high) = (v.wide(&h.label, 12.0, 400) + 20.0, 28.0);
+    let r = if h.r.x < RAIL { rect(h.r.right() + 8.0, h.r.cy() - high / 2.0, w, high) } else { rect((h.r.cx() - w / 2.0).min(v.p.size.0 - w - 8.0), h.r.bottom() + 6.0, w, high) };
+    sheet(v, r, 8.0);
+    v.center(&h.label, r, 12.0, 400, v.c.text);
 }
 
 fn shadow(v: &V, r: Rect, radius: f32) {
@@ -71,7 +83,8 @@ fn items(m: &Model, of: &MenuOf) -> Vec<Option<Item>> {
             let Some(s) = m.startup.iter().find(|s| s.key() == *e) else { return vec![] };
             let toggle = if s.on { "Do not start it" } else { "Start it when I sign in" };
             vec![
-                Some(Item { glyph: g::POWER, label: toggle.into(), act: Some(Act::Startup(e.clone())), bad: false, on: None }),
+                Some(Item { glyph: g::POWER, label: toggle.into(), act: (!s.locked).then(|| Act::Startup(e.clone())), bad: false, on: None }),
+                item(g::SHIELD, "Task Manager as administrator", Act::Elevate).filter(|_| s.locked && !m.admin),
                 None,
                 item(g::FOLDER, "Show the file", Act::ShowFile(s.exe.clone())),
                 item(g::COPY, tr("Copy the path"), Act::CopyPath(s.exe.clone())),
@@ -90,9 +103,11 @@ fn items(m: &Model, of: &MenuOf) -> Vec<Option<Item>> {
                 (true, true) => Some(Act::End),
                 (true, false) => Some(Act::EndNow(pick.clone())),
             };
+            let raise = item(g::SHIELD, "Task Manager as administrator", Act::Elevate).filter(|_| !may_end && !m.admin && procs.iter().any(Proc::guarded));
             vec![
                 Some(Item { glyph: g::CLOSE, label: tr("End task").into(), act: end, bad: true, on: None }),
                 Some(Item { glyph: g::LEAF, label: "Efficiency mode".into(), act: may_end.then(|| Act::Efficiency(pick.clone())), bad: false, on: Some(crate::tasks::window::efficient(procs)) }),
+                raise,
                 None,
                 item(g::FOLDER, "Show the file", Act::ShowFile(exe.into())),
                 item(g::COPY, tr("Copy the path"), Act::CopyPath(exe.into())),
@@ -104,7 +119,8 @@ fn items(m: &Model, of: &MenuOf) -> Vec<Option<Item>> {
 fn menu(v: &mut V, menu: &Menu) {
     let (m, c) = (v.m, v.c);
     let (w, h) = v.p.size;
-    let all = items(m, &menu.of);
+    let mut all = items(m, &menu.of);
+    all.dedup_by(|a, b| a.is_none() && b.is_none());
     let text_w = all.iter().flatten().map(|i| v.wide(&i.label, 13.0, 400)).fold(120.0, f32::max);
     let checks = all.iter().flatten().any(|i| i.on.is_some());
     let mw = (EDGE * 2.0 + 11.0 + 16.0 + 12.0 + text_w + if checks { 28.0 } else { 0.0 } + 11.0).min(w - 16.0);
@@ -218,10 +234,26 @@ fn note(v: &mut V, says: &str) {
     let (w, h) = v.p.size;
     let room = w - LEFT - PAD;
     let tw = v.wide(says, 12.5, 400);
-    let nw = (14.0 + 16.0 + 8.0 + tw + 16.0).min(room);
+    let button = v.m.offer.then(|| 12.0 + 14.0 + 6.0 + v.wide(RAISE, 12.5, 600) + 12.0);
+    let nw = (14.0 + 16.0 + 8.0 + tw + 16.0 + button.unwrap_or(0.0)).min(room);
     let r = rect(LEFT + (room - nw) / 2.0, h - 12.0 - 34.0, nw, 34.0);
     sheet(v, r, 17.0);
     let mut q = r.inset(14.0, 0.0);
+    if let Some(bw) = button {
+        let b = rect(r.right() - bw - 4.0, r.y + 4.0, bw, r.h - 8.0);
+        q.w = b.x - 8.0 - q.x;
+        let act = Act::Elevate;
+        v.p.fill(b, 13.0, c.accent);
+        if v.hovered(&act) {
+            v.p.fill(b, 13.0, c.on_accent.alpha(0.1));
+        }
+        let mut t = b.inset(12.0, 0.0);
+        v.p.icon(g::SHIELD, t.cut_left(14.0), 12.0, c.on_accent);
+        t.cut_left(6.0);
+        v.text(RAISE, t, 12.5, 600, c.on_accent);
+        v.focus(b.inset(-2.0, -2.0), 15.0, &act);
+        v.hit(b, act, RAISE, Role::Button);
+    }
     v.p.icon(g::INFO, q.cut_left(16.0), 14.0, c.warn);
     q.cut_left(8.0);
     v.text(says, q, 12.5, 400, c.text);

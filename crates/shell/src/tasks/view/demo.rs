@@ -8,7 +8,7 @@ const MB: f64 = 1048576.0;
 const GB: u64 = 1 << 30;
 
 /// The model behind a picture: `tasks`, `tasks-performance`, `tasks-gpu`, `tasks-startup`, `tasks-menu`, `tasks-ask`, `tasks-search`,
-/// `tasks-nothing`, `tasks-wait` or `tasks-least`.
+/// `tasks-nothing`, `tasks-wait`, `tasks-admin`, `tasks-locked`, `tasks-guarded`, `tasks-tip` or `tasks-least`.
 pub fn demo(name: &str) -> Model {
     let mut m = Model { active: true, ..Default::default() };
     if name == "tasks-wait" {
@@ -30,6 +30,15 @@ pub fn demo(name: &str) -> Model {
             m.order.search = "lumen".into();
             m.caret = Some((5, 2));
             m.order.open.insert(key("lumen"));
+        }
+        "tasks-admin" => (m.tab, m.admin) = (Tab::Startup, true),
+        "tasks-locked" => (m.tab, m.note, m.offer) = (Tab::Startup, Some("Changing this takes an administrator".into()), true),
+        "tasks-tip" => (m.hover, m.tip) = (Some(Act::Refresh), true),
+        "tasks-guarded" => {
+            m.order.by = Column::Cpu;
+            m.pick = Some(Pick::App(key("dwm")));
+            m.menu = Some(Menu { at: (300.0, 380.0), of: MenuOf::Row(Pick::App(key("dwm"))) });
+            m.hover = Some(Act::Elevate);
         }
         "tasks-nothing" => (m.order.search, m.caret) = ("qzx".into(), Some((3, 3))),
         "tasks-ask" => {
@@ -53,6 +62,7 @@ pub fn demo(name: &str) -> Model {
             m.hover = Some(Act::Pick(Pick::App(key("kiln"))));
         }
     }
+    m.startup.iter_mut().for_each(|s| s.locked &= !m.admin);
     m.lines = lines(&m.apps, &m.order);
     m
 }
@@ -160,7 +170,14 @@ fn apps() -> Vec<App> {
         app("pixel", "Pixel Daemon", "C:\\Program Files\\Pixel\\pixeld.exe", Group::Background, Status::Running, vec![p(2980, "", "Pixel Daemon", 0.002, 22.4, 0.0, 0.031)]),
         app("inkwell", "Inkwell Updater", "C:\\Program Files\\Inkwell\\update.exe", Group::Background, Status::Suspended, vec![p(3720, "", "Inkwell Updater", 0.0, 4.1, 0.0, 0.0)]),
         app("paperboy", "Paperboy Agent", "C:\\Program Files\\Paperboy\\agent.exe", Group::Background, Status::Running, vec![p(3904, "", "Paperboy Agent", 0.0, 11.7, 0.0, 0.0)]),
-        app("dwm", "Desktop Window Manager", "C:\\Windows\\System32\\dwm.exe", Group::Windows, Status::Running, vec![p(1460, "", "Desktop Window Manager", 0.021, 118.9, 0.0, 0.041)]),
+        app(
+            "dwm",
+            "Desktop Window Manager",
+            "C:\\Windows\\System32\\dwm.exe",
+            Group::Windows,
+            Status::Running,
+            vec![Proc { may_end: false, elevated: true, ..p(1460, "", "Desktop Window Manager", 0.021, 118.9, 0.0, 0.041) }],
+        ),
         app("explorer", "Windows Explorer", "C:\\Windows\\explorer.exe", Group::Windows, Status::Running, vec![p(6012, "", "Windows Explorer", 0.003, 176.4, 0.0, 0.0)]),
         app("system", "System", "System", Group::Windows, Status::Running, vec![Proc { may_end: false, ..p(4, "", "System", 0.004, 0.1, 0.3, 0.0) }]),
     ]

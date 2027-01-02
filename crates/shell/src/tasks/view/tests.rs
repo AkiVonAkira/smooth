@@ -1,7 +1,22 @@
 use super::*;
 use windows::Win32::System::WinRT::*;
 
-const ALL: [&str; 10] = ["tasks", "tasks-performance", "tasks-gpu", "tasks-startup", "tasks-menu", "tasks-ask", "tasks-search", "tasks-nothing", "tasks-wait", "tasks-least"];
+const ALL: [&str; 14] = [
+    "tasks-admin",
+    "tasks-locked",
+    "tasks-tip",
+    "tasks-guarded",
+    "tasks",
+    "tasks-performance",
+    "tasks-gpu",
+    "tasks-startup",
+    "tasks-menu",
+    "tasks-ask",
+    "tasks-search",
+    "tasks-nothing",
+    "tasks-wait",
+    "tasks-least",
+];
 
 /// Paints out of sight, as `--render` does.
 fn page(name: &str, (w, h): (f32, f32), rtl: bool) -> Page {
@@ -35,7 +50,8 @@ fn hits_stay_on_the_page_and_apart_at_the_least_size() {
             }
             // Two that overlap are one inside the other: an arrow on its row, a menu on what it closes.
             for (i, a) in page.hits.iter().enumerate() {
-                for b in &page.hits[i + 1..] {
+                // The button in a note lies on top of the page.
+                for b in page.hits[i + 1..].iter().filter(|b| !(name == "tasks-locked" && b.act == Act::Elevate)) {
                     if within(a.r, b.r).is_some() {
                         assert!(inside(a.r, b.r) || inside(b.r, a.r), "{name}: {} {:?} and {} {:?} cover each other", a.label, a.r, b.label, b.r);
                     }
@@ -53,6 +69,16 @@ fn what_is_under_a_menu_or_a_question_cannot_be_hit() {
     let ask = page("tasks-ask", SIZE, false);
     let acts: Vec<_> = ask.hits.iter().map(|h| &h.act).collect();
     assert_eq!(acts, [&Act::EndNow(Pick::App("lumen".into())), &Act::Dismiss], "only the answers");
+}
+
+#[test]
+fn the_rights_are_offered_where_they_are_missing_and_only_then() {
+    let offers = |name: &str, size| page(name, size, false).hits.iter().filter(|h| h.act == Act::Elevate).count();
+    for size in [SIZE, LEAST] {
+        assert_eq!((offers("tasks", size), offers("tasks-performance", size), offers("tasks-startup", size)), (1, 1, 1), "on every page");
+        assert_eq!((offers("tasks-locked", size), offers("tasks-guarded", size)), (2, 1), "in the note, and in the menu");
+        assert_eq!((offers("tasks-admin", size), offers("tasks-menu", size)), (0, 0), "nothing is missing");
+    }
 }
 
 #[test]

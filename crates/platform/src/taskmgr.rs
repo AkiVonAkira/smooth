@@ -184,8 +184,32 @@ fn may_end(i: &Instance) -> bool {
         return false;
     }
     let Some(p) = open(i, PROCESS_TERMINATE) else { return false };
+    if process_path(i.pid).is_none_or(|p| signs_in(&p)) {
+        return false;
+    }
     let mut critical = BOOL(1);
     unsafe { IsProcessCritical(p.0, &mut critical) }.is_ok() && !critical.as_bool()
+}
+/// Windows does not call these two critical, but without one it restarts, and without the other it signs the user out.
+fn signs_in(path: &str) -> bool {
+    path.is_empty() || ["lsass.exe", "winlogon.exe"].iter().any(|n| file(path).eq_ignore_ascii_case(n))
+}
+/// An administrator may end what belongs to the accounts of Windows, but only after saying so. Without the rights of one
+/// this changes nothing.
+pub fn use_all_rights() {
+    use windows::Win32::Security::*;
+    unsafe {
+        let mut t = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut t).is_err() {
+            return;
+        }
+        let mut p = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
+        if LookupPrivilegeValueW(None, SE_DEBUG_NAME, &mut p.Privileges[0].Luid).is_ok() {
+            p.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+            let _ = AdjustTokenPrivileges(t, false, Some(&p), 0, None, None);
+        }
+        let _ = CloseHandle(t);
+    }
 }
 /// In the efficiency mode: the lowest priority, and Windows told to save power on it.
 fn efficient(i: &Instance) -> bool {
@@ -395,6 +419,11 @@ mod tests {
         assert_eq!(apps.iter().map(|a| a.procs.len()).sum::<usize>(), ids.len());
         c.kill().unwrap();
         c.wait().unwrap();
+    }
+    #[test]
+    fn what_keeps_the_user_signed_in_is_never_ended() {
+        assert!(signs_in(r"C:\Windows\System32\lsass.exe") && signs_in(r"C:\WINDOWS\system32\WinLogon.exe") && signs_in(""));
+        assert!(!signs_in(r"C:\Windows\System32\wbem\WmiPrvSE.exe"));
     }
     #[test]
     fn a_child_is_ended_and_slowed_down() {

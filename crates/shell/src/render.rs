@@ -808,6 +808,25 @@ fn games(st: &mut State) {
     }
 }
 
+/// Those of this computer are nobody's business, so the names are made up and the pictures are the ones Windows comes with.
+fn walls() -> Vec<(String, String)> {
+    let all = [
+        ("Lake at first light", "ThemeB\\img25"),
+        ("Folded paper", "ThemeA\\img21"),
+        ("Night bloom", "Windows\\img19"),
+        ("Glass dunes", "ThemeA\\img22"),
+        ("Long way home", "ThemeC\\img28"),
+        ("Tide pools", "ThemeB\\img24"),
+        ("Orchard", "ThemeD\\img33"),
+        ("Slow rivers", "ThemeC\\img30"),
+        ("Blue hour", "Windows\\img0"),
+        ("Ember field", "ThemeC\\img31"),
+        ("Quiet harbour", "ThemeB\\img27"),
+        ("Silk", "ThemeD\\img35"),
+    ];
+    all.map(|(name, file)| (format!(r"C:\Windows\Web\Wallpaper\{file}.jpg"), name.into())).into()
+}
+
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.
 fn copy(st: &mut State) {
     let utc = os::util::now();
@@ -1399,8 +1418,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
-    st.wallpapers = os::wallpaper::choices_named(12, 12);
-    let desk = [(1, rect(0.0, 0.0, 3440.0, 1440.0)), (2, rect(-1440.0, -527.0, 1440.0, 2560.0)), (3, rect(470.0, -1440.0, 2560.0, 1440.0))];
+    (st.wallpapers, st.wall_engine) = (walls(), true);
+    let desk = [(1, rect(0.0, 0.0, 2560.0, 1440.0)), (2, rect(-1920.0, 360.0, 1920.0, 1080.0)), (3, rect(2560.0, -240.0, 1080.0, 1920.0))];
     st.wall_screens = desk.iter().enumerate().map(|(i, (monitor, at))| WallScreen { monitor: *monitor, at: *at, path: st.wallpapers.get(i).map(|w| w.0.clone()) }).collect();
     st.towns = vec![];
     st

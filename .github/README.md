@@ -11,38 +11,180 @@ gives your taskbar back.
 
 ## What this fork adds
 
-**Start finds more.** Emoji (`:fire`), units and currencies (`20 usd in eur`), open windows by title, the clipboard history (`clip `),
-Obsidian notes, Zed workspaces, Git projects, Steam games and T3 Code threads. What can lose your work asks before it does it.
+Everything in the pictures is made up: the names, the programs, the games and the numbers.
 
-![Start converting units](../docs/fork/images/start.png)
+### Start finds more
 
-**Batteries.** Mice, keyboards and headsets behind a Logitech receiver, without G HUB, and game controllers. Up to six rings on the bar, with
-the percentage beside each.
+<table>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/start-emoji.png" width="400" alt="Emoji. :fire, and Enter types it into the window you came from"><br><b>Emoji.</b> <code>:fire</code>, and Enter types it into the window you came from</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/start-units.png" width="400" alt="Units. 5 km in mi"><br><b>Units.</b> <code>5 km in mi</code></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/start-currency.png" width="400" alt="Currencies, with the daily rates of the European Central Bank"><br><b>Currencies</b>, with the daily rates of the European Central Bank</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/start-windows.png" width="400" alt="Open windows by title or app, on every screen and virtual desktop"><br><b>Open windows</b> by title or app, on every screen and virtual desktop</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/start-clips.png" width="400" alt="What you copied. clip and a word"><br><b>What you copied.</b> <code>clip</code> and a word</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/start-sources.png" width="400" alt="Steam games, Zed workspaces, Git projects, T3 Code threads and Obsidian notes in one list"><br><b>Steam games, Zed workspaces, Git projects, T3 Code threads</b> and Obsidian notes in one list</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/start-code.png" width="400" alt="An Obsidian note whose name you type in full comes first"><br><b>An Obsidian note</b> whose name you type in full comes first</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/start-confirm.png" width="400" alt="It asks first before it restarts, signs out or empties the bin"><br><b>It asks first</b> before it restarts, signs out or empties the bin</td>
+</tr>
+</table>
 
-**Panels that say where it goes.** Memory, processor and graphics card name the programs behind the number, what each one is made of, and what sits
-unused. Hold a row to end it. The graphics card also shows clocks, power and fan, and the network panel names the programs that use it.
+### The clipboard
 
-![The panel of the memory](../docs/fork/images/memory.png)
+<table>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/clips.png" width="400" alt="Ctrl+1 to Ctrl+9 paste the first nine"><br><b>Ctrl+1 to Ctrl+9</b> paste the first nine</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/shortcuts.png" width="400" alt="A second shortcut beside Win+V, and a switch that opens the list where you type"><br><b>A second shortcut</b> beside Win+V, and a switch that opens the list where you type</td>
+</tr>
+</table>
 
-**A task manager.** Programs with the processes that belong to them, a search by name, number or path, graphs of the last minute, and a switch for
-everything that starts at sign-in. It is a process of its own: nothing of it runs while it is closed.
+### Batteries
 
-![The task manager](../docs/fork/images/tasks.png)
+![Six rings on the bar, each with its percentage](../docs/fork/images/batteries.png)
 
-**An island for Steam.** Your games as covers, the ones played last, downloads and your own status. It reads Steam's files on your computer and asks no server.
+Mice, keyboards and headsets behind a Logitech receiver, without G HUB, and game controllers. Up to six rings on the bar, green while they charge.
+The Bluetooth panel lists them too, also while Bluetooth is off.
 
-![The Steam panel](../docs/fork/images/steam.png)
+<img src="../docs/fork/images/bluetooth.png" width="300" alt="The Bluetooth panel with the batteries of other devices">
 
-**Music and notifications.** Words that light up as they are sung, three styles for the cover, buttons beside the song, a player in quick settings, downloads in
-the pill, and notifications as a pill at the top edge.
+### Panels that say where it goes
 
-![A notification at the top edge](../docs/fork/images/note.png)
+<table>
+<tr>
+<td width="33%" valign="top"><img src="../docs/fork/images/memory.png" width="260" alt="Memory by program, and what sits unused"><br><b>Memory</b> by program, and what sits unused</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/memory-open.png" width="260" alt="What a program is made of, one click further"><br><b>What a program is made of</b>, one click further</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/menu-program.png" width="260" alt="Close, restart or slow down. Ending one takes a long press"><br><b>Close, restart or slow down.</b> Ending one takes a long press</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="../docs/fork/images/cpu.png" width="260" alt="Processor: who works the hardest"><br><b>Processor</b>: who works the hardest</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/gpu.png" width="260" alt="Graphics card with clocks, power, fan and hot spot"><br><b>Graphics card</b> with clocks, power, fan and hot spot</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/network.png" width="260" alt="Network: who uses it"><br><b>Network</b>: who uses it</td>
+</tr>
+</table>
 
-**AI limits as T3 Code draws them,** pooled over all accounts of a service.
+### A task manager
 
-**Many small things.** Settings of its own for each screen, previews as wide as an ultrawide window, highlights that follow the corners of
-their panel, Tailscale and Proton VPN, Wallpaper Engine, digits that roll, "Repair Windows" in the menu of the bar, and a start a few seconds after
-signing in.
+![Programs with what each one takes](../docs/fork/images/tasks.png)
+
+It opens with Ctrl+Shift+Esc and is a process of its own: nothing of it runs while it is closed.
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/tasks-search.png" width="400" alt="Search by name, number or path"><br><b>Search</b> by name, number or path</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/tasks-ask.png" width="400" alt="An app with several processes is asked about before it ends"><br><b>An app with several processes</b> is asked about before it ends</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/tasks-performance.png" width="400" alt="The last minute of processor, memory, disks and network"><br><b>The last minute</b> of processor, memory, disks and network</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/tasks-gpu.png" width="400" alt="And of each graphics card, with its sensors"><br><b>And of each graphics card</b>, with its sensors</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/tasks-startup.png" width="400" alt="What starts when you sign in, with a switch for each"><br><b>What starts when you sign in</b>, with a switch for each</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/tasks-locked.png" width="400" alt="One click to administrator, offered where the rights are missing"><br><b>One click to administrator</b>, offered where the rights are missing</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/tasks-guarded.png" width="400" alt="The same in the menu of a process only an administrator can end"><br><b>The same in the menu</b> of a process only an administrator can end</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/tasks-admin.png" width="400" alt="As administrator it goes on where it was, and the locks are gone"><br><b>As administrator</b> it goes on where it was, and the locks are gone</td>
+</tr>
+</table>
+
+### Steam
+
+![The games played last, and below them all games as covers](../docs/fork/images/steam.png)
+
+It reads Steam's files on your computer and asks no server.
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="../docs/fork/images/steam-island.png" width="260" alt="The island on the bar"><br><b>The island</b> on the bar</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/steam-game.png" width="260" alt="The menu of a game"><br><b>The menu</b> of a game</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/steam-status.png" width="260" alt="Your status"><br><b>Your status</b></td>
+</tr>
+</table>
+
+### Music
+
+![The words of a song light up in the pill](../docs/fork/images/music-lyrics.png)
+
+Words light up one by one as they are sung, in the pill and in the player.
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="../docs/fork/images/cover-thumbnail.png" width="260" alt="Cover as a small picture"><br><b>Cover</b> as a small picture</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/cover-fade.png" width="260" alt="fading into the pill"><br>fading into the pill</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/cover-blur.png" width="260" alt="or behind the words"><br>or behind the words</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="../docs/fork/images/music-keys.png" width="260" alt="Buttons beside the song"><br><b>Buttons</b> beside the song</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/lyrics.png" width="260" alt="The whole song in the player"><br><b>The whole song</b> in the player</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/quick-player.png" width="260" alt="A player in quick settings"><br><b>A player</b> in quick settings</td>
+</tr>
+</table>
+
+### Notifications and downloads
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/note.png" width="400" alt="Notifications at the top edge. The line below fills until they go"><br><b>Notifications at the top edge.</b> The line below fills until they go</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/note-square.png" width="400" alt="They follow &quot;Round corners&quot;"><br>They follow "Round corners"</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/loading.png" width="400" alt="Downloads of browsers and Steam in the pill"><br><b>Downloads</b> of browsers and Steam in the pill</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/notifications.png" width="400" alt="The sound of Windows, and where notifications show"><br><b>The sound</b> of Windows, and where notifications show</td>
+</tr>
+</table>
+
+### AI limits
+
+As T3 Code draws them, pooled over all accounts of a service. The cards can be put in another order.
+
+<img src="../docs/fork/images/ai-limits.png" width="400" alt="The limits of three services, each pooled over its accounts">
+
+### Looks
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="../docs/fork/images/corners-0.png" width="260" alt="Corners inside corners. What lies in a panel follows it at 0 %"><br><b>Corners inside corners.</b> What lies in a panel follows it at 0 %</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/corners-40.png" width="260" alt="at 40 %"><br>at 40 %</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/corners-100.png" width="260" alt="and at 100 % of &quot;Round corners&quot;"><br>and at 100 % of "Round corners"</td>
+</tr>
+</table>
+<table>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/wallpaper.png" width="400" alt="Wallpaper Engine, and a map of your screens to choose the one that changes"><br><b>Wallpaper Engine</b>, and a map of your screens to choose the one that changes</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/windows-wide.png" width="400" alt="Previews of ultrawide windows without bands"><br><b>Previews of ultrawide windows</b> without bands</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../docs/fork/images/digits.png" width="400" alt="Digits that roll when a number changes"><br><b>Digits that roll</b> when a number changes</td>
+<td width="50%" valign="top"><img src="../docs/fork/images/strip.png" width="400" alt="A darker strip behind the bar while a window is maximised"><br><b>A darker strip</b> behind the bar while a window is maximised</td>
+</tr>
+</table>
+
+### Small things
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="../docs/fork/images/one-screen.png" width="260" alt="Settings for one screen, such as the numbers beside the batteries"><br><b>Settings for one screen</b>, such as the numbers beside the batteries</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/vpn.png" width="260" alt="Tailscale and Proton VPN beside the VPNs of Windows"><br><b>Tailscale and Proton VPN</b> beside the VPNs of Windows</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/win-x.png" width="260" alt="Win+X opens this menu, and a letter chooses"><br><b>Win+X</b> opens this menu, and a letter chooses</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="../docs/fork/images/repair.png" width="260" alt="Repair Windows, in the menu of the bar"><br><b>Repair Windows</b>, in the menu of the bar</td>
+<td width="33%" valign="top"><img src="../docs/fork/images/keyboard.png" width="260" alt="Another keyboard language shows in the pill"><br><b>Another keyboard language</b> shows in the pill</td>
+</tr>
+</table>
+
+These have nothing to look at:
+
+- The bar is there a few seconds after you sign in, because a task starts it and not the slow queue of Windows.
+- Alt+Tab goes back to programs such as Cheat Engine, whose visible window belongs to a hidden one.
+- The Win key opens this Start also over the window of an administrator.
+- Tray icons of programs that only have a hidden panel take clicks.
+- With "Only its own" apps, each screen keeps its pins in an order of its own.
 
 The full list, with the test that guards each part, is in [FORK.md](../FORK.md). What is new is in the
 [changelog](../docs/fork/CHANGELOG.md).

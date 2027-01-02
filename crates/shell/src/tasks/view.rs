@@ -77,7 +77,7 @@ struct V<'a, 'p> {
 }
 impl V<'_, '_> {
     fn hit(&mut self, r: Rect, act: Act, label: impl Into<String>, role: Role) -> &mut Hit {
-        self.hits.push(Hit { r, act, alt: None, label: label.into(), role, on: false });
+        self.hits.push(Hit { r, act, alt: None, label: label.into(), role, on: false, tip: false });
         self.hits.last_mut().unwrap()
     }
     fn hovered(&self, act: &Act) -> bool {
@@ -161,7 +161,7 @@ impl V<'_, '_> {
             self.glow(r, 10.0, &act);
             self.p.icon(glyph, r, 16.0, if on { c.accent } else { c.dim });
             self.focus(r, 10.0, &act);
-            self.hit(r, act, name, Role::Radio(on));
+            self.hit(r, act, name, Role::Radio(on)).tip = true;
         }
     }
     fn head(&mut self) {
@@ -203,6 +203,9 @@ impl V<'_, '_> {
             let can = m.pick.is_some();
             buttons.push((g::CLOSE, tr("End task"), Act::End, if can { Look::Normal } else { Look::Off }));
         }
+        if !m.admin {
+            buttons.push((g::SHIELD, RAISE, Act::Elevate, Look::Normal));
+        }
         if m.tab != Tab::Performance {
             buttons.push((g::REFRESH, tr("Refresh"), Act::Refresh, Look::Icon));
         }
@@ -212,10 +215,17 @@ impl V<'_, '_> {
             _ => 14.0 + 16.0 + 8.0 + v.wide(b.1, 13.0, 600) + 16.0,
         };
         let title_w = self.wide(title, 20.0, 600);
+        let admin = m.admin.then(|| 12.0 + 14.0 + 6.0 + self.wide(ADMIN, 12.5, 600) + 12.0);
         let paused = m.paused.then(|| (tr("Paused"), 12.0 + 14.0 + 6.0 + self.wide(tr("Paused"), 12.5, 600) + 12.0));
         let gaps = 8.0 * buttons.len() as f32;
-        let all: f32 = buttons.iter().map(|b| full(self, b)).sum::<f32>() + gaps;
-        let narrow = all + 24.0 + title_w.min(160.0) + paused.map_or(0.0, |p| p.1 + 12.0) > row.w;
+        let beside = gaps + 24.0 + title_w.min(160.0) + paused.map_or(0.0, |p| p.1 + 12.0) + admin.map_or(0.0, |w| w + 12.0);
+        let room = row.w - beside;
+        let tight = |v: &V, all: &[(char, &str, Act, Look)]| all.iter().map(|b| full(v, b)).sum::<f32>() > room;
+        // The longest word goes first.
+        if tight(self, &buttons) {
+            buttons.iter_mut().filter(|b| b.2 == Act::Elevate).for_each(|b| b.3 = Look::Icon);
+        }
+        let narrow = tight(self, &buttons);
         for b in buttons.iter().rev() {
             let bw = if narrow { BUTTON } else { full(self, b) };
             let r = row.cut_right(bw);
@@ -225,6 +235,15 @@ impl V<'_, '_> {
         row.cut_right(16.0);
         let t = row.cut_left(title_w.min(row.w));
         self.text(title, t, 20.0, 600, if m.active { c.text } else { c.dim });
+        if let Some(aw) = admin.filter(|w| row.w >= w + 12.0) {
+            row.cut_left(12.0);
+            let r = row.cut_left(aw).center(aw, 26.0);
+            self.plate(r, 13.0, c.track);
+            let mut q = r.inset(12.0, 0.0);
+            self.p.icon(g::SHIELD, q.cut_left(14.0), 12.0, c.accent);
+            q.cut_left(6.0);
+            self.text(ADMIN, q, 12.5, 600, c.dim);
+        }
         if let Some((says, pw)) = paused {
             row.cut_left(12.0);
             if row.w >= pw {
@@ -277,7 +296,7 @@ impl V<'_, '_> {
         }
         self.focus(r, radius, act);
         if *look != Look::Off {
-            self.hit(r, act.clone(), *label, Role::Button);
+            self.hit(r, act.clone(), *label, Role::Button).tip = narrow || *look == Look::Icon;
         }
     }
 }
@@ -290,6 +309,9 @@ enum Look {
     Off,
     Icon,
 }
+
+const RAISE: &str = "Run as administrator";
+const ADMIN: &str = "Administrator";
 
 fn tabs() -> [(Tab, char, &'static str); 3] {
     [(Tab::Processes, g::APPS, "Processes"), (Tab::Performance, CHART, tr("Performance")), (Tab::Startup, g::POWER, "Startup")]

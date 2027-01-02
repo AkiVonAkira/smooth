@@ -4,7 +4,7 @@
 mod control;
 pub use self::control::efficient;
 
-use self::control::{Control, Edge, Effect, Mods, Place, Screen};
+use self::control::{Control, Edge, Effect, Mods, Place, Resume, Screen};
 use super::{view, Act, Meter, Model, Page, Tab};
 use smooth_compose::{Bitmap, Gfx, Layer};
 use smooth_core::config::{Config, Glass};
@@ -40,6 +40,9 @@ use windows_numerics::Vector2;
 /// A reading or an answer is waiting in the channel.
 const WAKE: u32 = WM_APP + 1;
 const GLIDE: usize = 1;
+const TIP: usize = 2;
+/// How long the pointer rests before a bubble shows, in milliseconds.
+const REST: u32 = 500;
 const PLACE: &str = "tasks-window.txt";
 
 enum Ev {
@@ -62,6 +65,7 @@ enum Ev {
     Front,
     Wake,
     Frame,
+    Tip,
 }
 
 thread_local! {
@@ -83,7 +87,10 @@ enum Back {
     Reading(Stats, Vec<App>, f32),
     Processor(String, usize),
     Startup(Vec<smooth_core::taskmgr::Startup>),
-    Done(Done),
+    /// How it went, and whether the rights of an administrator could have been what was missing.
+    Done(Done, bool),
+    /// Whether one with the rights of an administrator started.
+    Raised(bool),
     Icon(String, Option<Pixels>),
 }
 enum Want {
@@ -129,9 +136,14 @@ pub fn close() {
     }
 }
 
-/// Runs until the window is closed. A second one only brings the first to the front.
-pub fn run() -> Result<()> {
+/// Runs until the window is closed. A second one only brings the first to the front, unless the first started it to take
+/// its place.
+pub fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<()> {
     let class = class();
+    let resume = Resume::parse(args);
+    if resume.after != 0 {
+        crate::guard::ended(resume.after, Duration::from_secs(10));
+    }
     unsafe {
         let one = CreateMutexW(None, false, &HSTRING::from(format!("Local\\{class}")));
         let there = match &one {
@@ -152,8 +164,9 @@ pub fn run() -> Result<()> {
             return Ok(());
         }
         let _ = SetCurrentProcessExplicitAppUserModelID(w!("Smooth.TaskManager"));
+        data::use_all_rights();
         let _queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })?;
-        let mut w = Window::open(&class)?;
+        let mut w = Window::open(&class, resume)?;
         w.main_loop();
     }
     Ok(())
@@ -223,6 +236,11 @@ struct Window {
     quit: bool,
     /// Whose sensors are read.
     card: Option<String>,
+    resume: Option<Resume>,
+    /// What to scroll to as soon as the list has been painted.
+    reveal: Option<Pick>,
+    /// Windows is asking whether we may have the rights.
+    raising: bool,
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -381,7 +399,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_GETOBJECT => crate::uia::answer(h, w, l).unwrap_or_else(|| DefWindowProcW(h, m, w, l)),
             WM_TIMER => {
-                push(Ev::Frame);
+                push(if w.0 == TIP { Ev::Tip } else { Ev::Frame });
                 LRESULT(0)
             }
             WM_CLOSE => {
@@ -411,7 +429,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 }
 
 impl Window {
-    fn open(class: &HSTRING) -> Result<Window> {
+    fn open(class: &HSTRING, resume: Resume) -> Result<Window> {
         unsafe {
             let hi = GetModuleHandleW(None)?;
             let me = std::env::current_exe().map(|p| HSTRING::from(p.as_os_str())).unwrap_or_default();
@@ -479,7 +497,7 @@ impl Window {
                 _root: root,
                 backdrop,
                 layer,
-                m: Model { active: true, ..Default::default() },
+                m: Model { active: true, tab: resume.tab, admin: smooth_platform::wins::elevated(std::process::id()), ..Default::default() },
                 c: Control::default(),
                 page: Rc::default(),
                 ids: vec![],
@@ -499,7 +517,13 @@ impl Window {
                 noted: None,
                 quit: false,
                 card: None,
+                resume: Some(resume),
+                reveal: None,
+                raising: false,
             };
+            if resume.tab == Tab::Startup {
+                let _ = w.want.send(Want::Startup);
+            }
             crate::icons::SIZE.store((32.0 * dpi(h) as f32 / 96.0).round() as i32, std::sync::atomic::Ordering::Relaxed);
             w.look();
             // Tells Windows that the caption is gone before anything is shown.
@@ -565,9 +589,17 @@ impl Window {
     }
 
     fn event(&mut self, e: Ev) {
-        if matches!(e, Ev::Down(..) | Ev::Key(..) | Ev::Char(_)) && self.m.note.take().is_some() {
+        // The button in a note is there until it was pressed.
+        let on_note = self.m.offer && (matches!(e, Ev::Key(..)) || matches!(e, Ev::Down(x, y) if self.hit(self.at(x, y)).is_some_and(|h| h.act == Act::Elevate)));
+        if matches!(e, Ev::Down(..) | Ev::Key(..) | Ev::Char(_)) && !on_note && self.m.note.take().is_some() {
+            self.m.offer = false;
             self.dirty = true;
         }
+        if self.m.tip && !matches!(e, Ev::Pointer(..) | Ev::Wake | Ev::Frame) {
+            self.m.tip = false;
+            self.dirty = true;
+        }
+        let hovered = self.m.hover.clone();
         let before = self.m.order.clone();
         let tab = self.m.tab;
         match e {
@@ -700,6 +732,19 @@ impl Window {
                 }
             }
             Ev::Frame => self.glide(),
+            Ev::Tip => {
+                unsafe {
+                    let _ = KillTimer(Some(self.h), TIP);
+                }
+                self.m.tip = self.m.hover.is_some() && self.m.pressed.is_none();
+                self.dirty = true;
+            }
+        }
+        if self.m.hover != hovered {
+            self.m.tip = false;
+            if self.m.hover.as_ref().is_some_and(|a| self.page.hits.iter().any(|h| h.tip && h.act == *a)) {
+                unsafe { SetTimer(Some(self.h), TIP, REST, None) };
+            }
         }
         if self.m.order != before {
             // Only folding and opening keep what is there in its place; a new order or search is wanted as it is.
@@ -752,15 +797,35 @@ impl Window {
     }
 
     /// Runs on a thread of its own and says how it went.
-    fn work(&self, f: impl FnOnce() -> Done + Send + 'static) {
+    fn work(&self, barred: bool, f: impl FnOnce() -> Done + Send + 'static) {
         let (back, win) = (self.back.clone(), util::id(self.h));
         util::thread("tasks-act", move || {
-            if back.send(Back::Done(f())).is_ok() {
+            if back.send(Back::Done(f(), barred)).is_ok() {
                 wake(win);
             }
         });
     }
+    /// Starts this one again with the rights of an administrator. This one stays until Windows was told yes.
+    fn elevate(&mut self) {
+        let Some(me) = std::env::current_exe().ok().filter(|_| !self.raising && !self.m.admin) else { return };
+        self.raising = true;
+        self.say(None, false);
+        let args = format!("--tasks {}", Resume::of(&self.m, std::process::id()).text());
+        let (back, win) = (self.back.clone(), util::id(self.h));
+        util::thread("tasks-raise", move || {
+            if back.send(Back::Raised(util::run(&me.to_string_lossy(), &args, true))).is_ok() {
+                wake(win);
+            }
+        });
+    }
+    fn say(&mut self, note: Option<String>, offer: bool) {
+        self.noted = note.is_some().then(Instant::now);
+        self.m.offer = offer && note.is_some() && !self.m.admin;
+        self.m.note = note;
+        self.dirty = true;
+    }
     fn effect(&mut self, e: Effect) {
+        let barred = e.barred();
         unsafe {
             match e {
                 Effect::Minimize => {
@@ -772,13 +837,14 @@ impl Window {
                 Effect::Close => {
                     let _ = PostMessageW(Some(self.h), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
-                Effect::Run => self.work(data::run_box),
-                Effect::End(all) => self.work(move || match &all[..] {
+                Effect::Elevate => self.elevate(),
+                Effect::Run => self.work(false, data::run_box),
+                Effect::End(all) => self.work(barred, move || match &all[..] {
                     [one] => data::end(one),
                     all => data::end_all(all),
                 }),
-                Effect::Efficiency(all, on) => self.work(move || data::efficiency(&all, on)),
-                Effect::ShowFile(f) => self.work(move || data::show_file(&f)),
+                Effect::Efficiency(all, on) => self.work(barred, move || data::efficiency(&all, on)),
+                Effect::ShowFile(f) => self.work(false, move || data::show_file(&f)),
                 Effect::Copy(t) => {
                     if !clipboard::write(util::id(self.h), &clipboard::Clip::Text(t)) {
                         self.m.note = Some("Could not copy".into());
@@ -791,8 +857,8 @@ impl Window {
                     }
                 }
                 // Not through `acts::launch`: here the one of Windows is wanted, whatever stands in for it.
-                Effect::Windows => self.work(|| if util::open(&util::task_manager()) { Ok(()) } else { Err("The Task Manager of Windows did not start".into()) }),
-                Effect::Startup(s) => self.work(move || data::switch(&s, !s.on)),
+                Effect::Windows => self.work(false, || if util::open(&util::task_manager()) { Ok(()) } else { Err("The Task Manager of Windows did not start".into()) }),
+                Effect::Startup(s) => self.work(barred, move || data::switch(&s, !s.on)),
             }
         }
     }
@@ -806,6 +872,9 @@ impl Window {
                 let held = self.in_list() || self.m.menu.is_some();
                 let was: Vec<Pick> = if held { core::picks(&self.m.apps, &self.m.lines).into_iter().flatten().collect() } else { Vec::new() };
                 let old = std::mem::replace(&mut self.m.apps, apps);
+                if let Some(p) = self.resume.take().and_then(|r| r.pick(&mut self.m)) {
+                    self.reveal = Some(p);
+                }
                 control::record(&mut self.m.history, &stats);
                 self.m.stats = stats;
                 self.m.processor.clock = clock;
@@ -814,9 +883,9 @@ impl Window {
                 self.icons_wanted();
                 self.fresh_look();
                 // A note goes by itself with the readings, which come anyway.
-                if self.noted.is_some_and(|t| t.elapsed() > Duration::from_secs(6)) {
-                    self.m.note = None;
-                    self.noted = None;
+                let long = Duration::from_secs(if self.m.offer { 12 } else { 6 });
+                if self.noted.is_some_and(|t| t.elapsed() > long) {
+                    self.say(None, false);
                 }
                 self.dirty = true;
             }
@@ -828,9 +897,13 @@ impl Window {
                 self.m.startup = all;
                 self.dirty = true;
             }
-            Back::Done(r) => {
-                self.m.note = r.err();
-                self.noted = self.m.note.is_some().then(Instant::now);
+            Back::Raised(true) => self.close(),
+            Back::Raised(false) => {
+                self.raising = false;
+                self.say(Some("It still runs without the rights of an administrator".into()), false);
+            }
+            Back::Done(r, barred) => {
+                self.say(r.err(), barred);
                 let _ = self.want.send(Want::Read);
                 if self.m.tab == Tab::Startup {
                     let _ = self.want.send(Want::Startup);
@@ -948,6 +1021,11 @@ impl Window {
         self.page = Rc::new(page);
         PAGE.set(self.page.clone());
         self.publish(s);
+        if let Some(line) = self.reveal.take().and_then(|p| control::line_of(&self.m, &p)) {
+            let page = self.page.clone();
+            self.c.reveal(&self.m, &page, line);
+            self.glide();
+        }
         Ok(())
     }
     /// A hit keeps its number while it is there; one that is gone never gives it to another.

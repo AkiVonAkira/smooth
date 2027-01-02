@@ -76,6 +76,12 @@ pub struct Model {
     pub ask: Option<Ask>,
     /// One line at the bottom about what did not work.
     pub note: Option<String>,
+    /// The note is about something an administrator could do, so it has the button for that.
+    pub offer: bool,
+    /// We have the rights of an administrator.
+    pub admin: bool,
+    /// The pointer rested long enough on something that has only a picture.
+    pub tip: bool,
     pub maximized: bool,
     pub active: bool,
     /// The graphs and the list stand still.
@@ -131,6 +137,8 @@ pub enum Act {
     More,
     /// The Task Manager of Windows.
     Windows,
+    /// Starts this one again with the rights of an administrator. Windows asks first.
+    Elevate,
     /// Switches an entry on or off.
     Startup(Entry),
     /// Closes the menu or the question.
@@ -146,6 +154,8 @@ pub struct Hit {
     pub label: String,
     pub role: crate::ui::Role,
     pub on: bool,
+    /// It has only a picture, so a bubble says what it does.
+    pub tip: bool,
 }
 /// What the view tells the window. Places are on the page as it is seen, in units of 96 to the inch.
 #[derive(Default)]

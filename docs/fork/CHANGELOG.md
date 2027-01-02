@@ -3,6 +3,19 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## 0.7.203
+
+### Added
+
+- The task manager has a button "Run as administrator". It also shows where something was refused because the rights
+  are missing. The window comes back on the same page, with the same program picked.
+- As administrator the task manager can end services and other processes of Windows' own accounts.
+- Buttons in the task manager that only have a picture say what they do when the pointer rests on them.
+
+### Changed
+
+- The games you played last are at the top of the Steam panel.
+
 ## 0.7.202
 
 ### Fixed

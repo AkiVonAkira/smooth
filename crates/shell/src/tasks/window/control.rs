@@ -27,6 +27,71 @@ pub enum Effect {
     Refresh,
     Windows,
     Startup(Startup),
+    Elevate,
+}
+impl Effect {
+    /// Whether it may fail only because the rights of an administrator are missing.
+    pub fn barred(&self) -> bool {
+        match self {
+            Effect::End(all) | Effect::Efficiency(all, _) => all.iter().any(Proc::guarded),
+            Effect::Startup(s) => s.locked,
+            _ => false,
+        }
+    }
+}
+
+/// What the one with the rights of an administrator takes over from the one that started it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Resume {
+    /// The process to wait for, or 0.
+    pub after: u32,
+    pub tab: Tab,
+    /// The number of the process that was picked, and whether it stood for its whole app.
+    pub pick: Option<(u32, bool)>,
+}
+impl Resume {
+    pub fn of(m: &Model, after: u32) -> Resume {
+        let pick = m.pick.as_ref().and_then(|p| match p {
+            Pick::App(key) => m.apps.iter().find(|a| a.key == *key)?.procs.first().map(|p| (p.id.pid, true)),
+            Pick::Proc(id) => Some((id.pid, false)),
+        });
+        Resume { after, tab: m.tab, pick }
+    }
+    pub fn text(&self) -> String {
+        let tab = match self.tab {
+            Tab::Processes => "processes",
+            Tab::Performance => "performance",
+            Tab::Startup => "startup",
+        };
+        let pick = self.pick.map_or(String::new(), |(pid, app)| format!(" {}={pid}", if app { "app" } else { "process" }));
+        format!("after={} tab={tab}{pick}", self.after)
+    }
+    pub fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Resume {
+        let mut r = Resume::default();
+        for (k, v) in args.filter_map(|a| a.split_once('=')) {
+            match (k, v) {
+                ("after", n) => r.after = n.parse().unwrap_or(0),
+                ("tab", "performance") => r.tab = Tab::Performance,
+                ("tab", "startup") => r.tab = Tab::Startup,
+                ("app" | "process", n) => r.pick = n.parse().ok().map(|n| (n, k == "app")),
+                _ => {}
+            }
+        }
+        r
+    }
+    /// Picks what was picked, if it still runs, and returns it.
+    pub fn pick(&self, m: &mut Model) -> Option<Pick> {
+        let (pid, whole) = self.pick?;
+        let a = m.apps.iter().find(|a| a.procs.iter().any(|p| p.id.pid == pid))?;
+        let p = if whole || a.procs.len() == 1 {
+            Pick::App(a.key.clone())
+        } else {
+            m.order.open.insert(a.key.clone());
+            Pick::Proc(a.procs.iter().find(|p| p.id.pid == pid)?.id)
+        };
+        m.pick = Some(p.clone());
+        Some(p)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -194,6 +259,10 @@ impl Control {
             Act::Windows => {
                 m.menu = None;
                 return Some(Effect::Windows);
+            }
+            Act::Elevate => {
+                m.menu = None;
+                return Some(Effect::Elevate);
             }
             Act::Startup(e) => {
                 m.menu = None;
@@ -416,7 +485,7 @@ impl Control {
     }
     /// Scroll so that line `i` can be seen. Rows that are out of sight have no hit, so their place is worked out from those
     /// that have one.
-    fn reveal(&mut self, m: &Model, page: &Page, i: usize) {
+    pub fn reveal(&mut self, m: &Model, page: &Page, i: usize) {
         let Some((body, _)) = page.body else { return };
         let rows: Vec<(usize, Rect)> = page.hits.iter().filter_map(|h| if let Act::Pick(p) = &h.act { line_of(m, p).map(|l| (l, h.r)) } else { None }).collect();
         let r = match rows.iter().find(|(l, _)| *l == i) {

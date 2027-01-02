@@ -53,6 +53,13 @@ pub struct Proc {
     /// Whether ending it is allowed: not what Windows stops without, nor the desktop's own shell.
     pub may_end: bool,
 }
+impl Proc {
+    /// Whether the rights of an administrator could be what is missing to end it. What Windows stops without cannot be
+    /// told apart before we have them.
+    pub fn guarded(&self) -> bool {
+        self.elevated && !self.may_end && self.id.pid > 4
+    }
+}
 /// An app with all processes that work for it. The first of `procs` is its main one.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct App {

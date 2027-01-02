@@ -25,7 +25,7 @@ fn open_paint(m: &mut Model) {
     m.lines = vec![Line::Group(Group::Apps, 2), Line::App(0), Line::App(1), Line::Proc(1, 0), Line::Proc(1, 1), Line::Proc(1, 2), Line::Group(Group::Background, 1), Line::App(2)];
 }
 fn hit(r: Rect, act: Act) -> Hit {
-    Hit { r, act, alt: None, label: "x".into(), role: Role::Button, on: false }
+    Hit { r, act, alt: None, label: "x".into(), role: Role::Button, on: false, tip: false }
 }
 fn page(m: &Model, seen: std::ops::Range<usize>) -> Page {
     let body = rect(0.0, 100.0, 800.0, 300.0);
@@ -40,6 +40,34 @@ fn page(m: &Model, seen: std::ops::Range<usize>) -> Page {
 fn keys(c: &mut Control, m: &mut Model, all: &[(VIRTUAL_KEY, Mods)]) -> Vec<Effect> {
     let p = page(m, 0..m.lines.len());
     all.iter().filter_map(|(v, k)| c.key(m, &p, v.0, *k)).collect()
+}
+
+#[test]
+fn only_what_an_administrator_could_do_offers_the_rights() {
+    let guarded = Proc { elevated: true, may_end: false, ..proc(40, "service") };
+    assert!(Effect::End(vec![guarded.clone()]).barred() && Effect::Efficiency(vec![proc(41, "x"), guarded.clone()], true).barred());
+    assert!(!Effect::End(vec![proc(41, "x")]).barred(), "ours to end, so it failed for another reason");
+    assert!(!Effect::End(vec![Proc { id: Instance { pid: 4, started: 0 }, ..guarded }]).barred(), "nobody ends System");
+    let entry = |locked| Startup { place: smooth_core::taskmgr::Place::MachineRun, entry: String::new(), name: String::new(), command: String::new(), exe: String::new(), on: true, locked };
+    assert!(Effect::Startup(entry(true)).barred() && !Effect::Startup(entry(false)).barred());
+}
+#[test]
+fn the_one_with_the_rights_goes_on_where_the_other_was() {
+    let mut m = model();
+    (m.tab, m.pick) = (Tab::Startup, Some(Pick::App("paint".into())));
+    let whole = Resume::of(&m, 77);
+    assert_eq!(whole.text(), "after=77 tab=startup app=20");
+    m.pick = Some(Pick::Proc(Instance { pid: 21, started: 21 }));
+    let one = Resume::of(&m, 77);
+    for r in [whole, one, Resume::default()] {
+        assert_eq!(Resume::parse(r.text().split(' ')), r);
+    }
+    let mut new = model();
+    assert_eq!(whole.pick(&mut new), Some(Pick::App("paint".into())));
+    assert!(new.order.open.is_empty());
+    assert_eq!(one.pick(&mut new), m.pick);
+    assert!(new.order.open.contains("paint"), "or its row could not be seen");
+    assert_eq!(Resume { pick: Some((99, true)), ..one }.pick(&mut new), None, "it ended meanwhile");
 }
 
 #[test]
