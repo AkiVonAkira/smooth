@@ -3,6 +3,14 @@
 What is under a version becomes the text of its release, and what the program shows before it updates. What is new of
 upstream comes from `CHANGELOG.md` by itself.
 
+## 0.7.111
+
+### Fixed
+
+- Alt+Tab goes back to programs such as Cheat Engine, whose visible window belongs to a hidden one. They
+  counted as never used, so that Alt+Tab went to whatever was open before them. The visible window gets the
+  keyboard, too.
+
 ## 0.7.110
 
 ### Added

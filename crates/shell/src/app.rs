@@ -1544,13 +1544,15 @@ impl App {
     /// Another window came to the front.
     fn activated(&mut self) {
         let front = wins::foreground();
-        let h = wins::root_owner(front);
-        if self.screens.iter().any(|s| s.input == h) || h == 0 {
+        let root = wins::root_owner(front);
+        if self.screens.iter().any(|s| s.input == root) || root == 0 {
             return;
         }
+        let listed = |h: isize| self.st.wins.iter().any(|w| w.hwnd == h);
         // A window can belong to another one and still have a place of its own in the list.
-        let own = self.st.wins.iter().any(|w| w.hwnd == front);
-        smooth_core::tasks::used(&mut self.recent, if own { front } else { h });
+        let place = smooth_core::tasks::listed_for(front, wins::owner, listed).unwrap_or(root);
+        let h = if listed(root) { root } else { place };
+        smooth_core::tasks::used(&mut self.recent, place);
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
@@ -1712,6 +1714,7 @@ impl App {
             Msg::NotSaved(p) => self.not_saved(&p),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
+                self.activated();
                 self.st.programs.front(wins::foreground());
                 self.tray_foreground(false);
                 self.replace_start();

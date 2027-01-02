@@ -263,6 +263,10 @@ pub fn menu_of(process: u32, known: impl Fn(isize) -> bool) -> bool {
 pub fn root_owner(h: isize) -> isize {
     unsafe { id(GetAncestor(hwnd(h), GA_ROOTOWNER)) }
 }
+/// The window this one belongs to, or 0. `root_owner` passes over those of ordinary windows, and sees only those of popups.
+pub fn owner(h: isize) -> isize {
+    unsafe { GetWindow(hwnd(h), GW_OWNER) }.map_or(0, id)
+}
 /// The process whose window this is now; 0 for an app from the Store that is out of its frame.
 pub fn process(h: isize) -> u32 {
     owner_of(hwnd(h)).pid
@@ -323,7 +327,23 @@ pub fn activate(h: isize) {
 /// Give it the keyboard, whatever state it is in.
 pub fn front(h: isize) {
     // Bring its open dialog, if there is one.
-    crate::util::foreground(unsafe { GetLastActivePopup(hwnd(h)) });
+    let w = unsafe { GetLastActivePopup(hwnd(h)) };
+    crate::util::foreground(if id(w) == h { shown_for(w) } else { w });
+}
+/// Some programs list an empty window, and the one that is seen only belongs to it. The keyboard is for that one.
+fn shown_for(w: HWND) -> HWND {
+    use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+    unsafe {
+        let empty = |h: HWND| {
+            let mut r = RECT::default();
+            GetWindowRect(h, &mut r).is_ok() && (r.right <= r.left || r.bottom <= r.top)
+        };
+        if !empty(w) || IsIconic(w).as_bool() {
+            return w;
+        }
+        let takes = |h: &HWND| owner(id(*h)) == id(w) && IsWindowVisible(*h).as_bool() && IsWindowEnabled(*h).as_bool() && !IsIconic(*h).as_bool() && !empty(*h);
+        all().into_iter().find(takes).unwrap_or(w)
+    }
 }
 
 /// Move what is maximised to the room there is now, for each screen: its number, the old room and the new one. Windows does that by
