@@ -51,7 +51,7 @@ fn hits_stay_on_the_page_and_apart_at_the_least_size() {
             // Two that overlap are one inside the other: an arrow on its row, a menu on what it closes.
             for (i, a) in page.hits.iter().enumerate() {
                 // The button in a note lies on top of the page.
-                for b in page.hits[i + 1..].iter().filter(|b| !(name == "tasks-locked" && b.act == Act::Elevate)) {
+                for b in page.hits[i + 1..].iter().filter(|b| b.act != Act::ElevateNote) {
                     if within(a.r, b.r).is_some() {
                         assert!(inside(a.r, b.r) || inside(b.r, a.r), "{name}: {} {:?} and {} {:?} cover each other", a.label, a.r, b.label, b.r);
                     }
@@ -73,8 +73,10 @@ fn what_is_under_a_menu_or_a_question_cannot_be_hit() {
 
 #[test]
 fn the_rights_are_offered_where_they_are_missing_and_only_then() {
-    let offers = |name: &str, size| page(name, size, false).hits.iter().filter(|h| h.act == Act::Elevate).count();
+    let offers = |name: &str, size| page(name, size, false).hits.iter().filter(|h| matches!(h.act, Act::Elevate | Act::ElevateNote)).count();
     for size in [SIZE, LEAST] {
+        let notes = page("tasks-locked", size, false).hits.iter().filter(|h| h.act == Act::ElevateNote).count();
+        assert_eq!(notes, 1, "the one in the note is another one, or Tab passes it by");
         assert_eq!((offers("tasks", size), offers("tasks-performance", size), offers("tasks-startup", size)), (1, 1, 1), "on every page");
         assert_eq!((offers("tasks-locked", size), offers("tasks-guarded", size)), (2, 1), "in the note, and in the menu");
         assert_eq!((offers("tasks-admin", size), offers("tasks-menu", size)), (0, 0), "nothing is missing");

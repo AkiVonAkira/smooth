@@ -56,7 +56,7 @@ fn the_one_with_the_rights_goes_on_where_the_other_was() {
     let mut m = model();
     (m.tab, m.pick) = (Tab::Startup, Some(Pick::App("paint".into())));
     let whole = Resume::of(&m, 77);
-    assert_eq!(whole.text(), "after=77 tab=startup app=20");
+    assert_eq!(whole.text(), "after=77 tab=startup app=20:20");
     m.pick = Some(Pick::Proc(Instance { pid: 21, started: 21 }));
     let one = Resume::of(&m, 77);
     for r in [whole, one, Resume::default()] {
@@ -67,7 +67,9 @@ fn the_one_with_the_rights_goes_on_where_the_other_was() {
     assert!(new.order.open.is_empty());
     assert_eq!(one.pick(&mut new), m.pick);
     assert!(new.order.open.contains("paint"), "or its row could not be seen");
-    assert_eq!(Resume { pick: Some((99, true)), ..one }.pick(&mut new), None, "it ended meanwhile");
+    let mut other = |pid, started| Resume { pick: Some((Instance { pid, started }, true)), ..one }.pick(&mut new);
+    assert_eq!(other(99, 99), None, "it ended meanwhile");
+    assert_eq!(other(20, 500), None, "its number belongs to another one now");
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! tested; what only the window can do comes back as an `Effect`.
 use crate::tasks::*;
 use smooth_core::edit::{Move, TextBox};
+use smooth_core::stats::Instance;
 use smooth_core::taskmgr::{Column, Line, Pick, Status};
 use smooth_core::Rect;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -46,14 +47,15 @@ pub struct Resume {
     /// The process to wait for, or 0.
     pub after: u32,
     pub tab: Tab,
-    /// The number of the process that was picked, and whether it stood for its whole app.
-    pub pick: Option<(u32, bool)>,
+    /// The process that was picked, and whether it stood for its whole app. With its start, because Windows may give its
+    /// number to another one while it asks.
+    pub pick: Option<(Instance, bool)>,
 }
 impl Resume {
     pub fn of(m: &Model, after: u32) -> Resume {
         let pick = m.pick.as_ref().and_then(|p| match p {
-            Pick::App(key) => m.apps.iter().find(|a| a.key == *key)?.procs.first().map(|p| (p.id.pid, true)),
-            Pick::Proc(id) => Some((id.pid, false)),
+            Pick::App(key) => m.apps.iter().find(|a| a.key == *key)?.procs.first().map(|p| (p.id, true)),
+            Pick::Proc(id) => Some((*id, false)),
         });
         Resume { after, tab: m.tab, pick }
     }
@@ -63,7 +65,7 @@ impl Resume {
             Tab::Performance => "performance",
             Tab::Startup => "startup",
         };
-        let pick = self.pick.map_or(String::new(), |(pid, app)| format!(" {}={pid}", if app { "app" } else { "process" }));
+        let pick = self.pick.map_or(String::new(), |(id, app)| format!(" {}={}:{}", if app { "app" } else { "process" }, id.pid, id.started));
         format!("after={} tab={tab}{pick}", self.after)
     }
     pub fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Resume {
@@ -73,7 +75,10 @@ impl Resume {
                 ("after", n) => r.after = n.parse().unwrap_or(0),
                 ("tab", "performance") => r.tab = Tab::Performance,
                 ("tab", "startup") => r.tab = Tab::Startup,
-                ("app" | "process", n) => r.pick = n.parse().ok().map(|n| (n, k == "app")),
+                ("app" | "process", id) => {
+                    let id = id.split_once(':').and_then(|(pid, started)| Some(Instance { pid: pid.parse().ok()?, started: started.parse().ok()? }));
+                    r.pick = id.map(|id| (id, k == "app"));
+                }
                 _ => {}
             }
         }
@@ -81,13 +86,13 @@ impl Resume {
     }
     /// Picks what was picked, if it still runs, and returns it.
     pub fn pick(&self, m: &mut Model) -> Option<Pick> {
-        let (pid, whole) = self.pick?;
-        let a = m.apps.iter().find(|a| a.procs.iter().any(|p| p.id.pid == pid))?;
+        let (id, whole) = self.pick?;
+        let a = m.apps.iter().find(|a| a.procs.iter().any(|p| p.id == id))?;
         let p = if whole || a.procs.len() == 1 {
             Pick::App(a.key.clone())
         } else {
             m.order.open.insert(a.key.clone());
-            Pick::Proc(a.procs.iter().find(|p| p.id.pid == pid)?.id)
+            Pick::Proc(id)
         };
         m.pick = Some(p.clone());
         Some(p)
@@ -260,7 +265,7 @@ impl Control {
                 m.menu = None;
                 return Some(Effect::Windows);
             }
-            Act::Elevate => {
+            Act::Elevate | Act::ElevateNote => {
                 m.menu = None;
                 return Some(Effect::Elevate);
             }

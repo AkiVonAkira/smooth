@@ -139,6 +139,8 @@ pub enum Act {
     Windows,
     /// Starts this one again with the rights of an administrator. Windows asks first.
     Elevate,
+    /// The same from the button in a note, which is there together with the one at the top.
+    ElevateNote,
     /// Switches an entry on or off.
     Startup(Entry),
     /// Closes the menu or the question.

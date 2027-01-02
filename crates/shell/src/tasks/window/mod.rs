@@ -141,6 +141,8 @@ pub fn close() {
 pub fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<()> {
     let class = class();
     let resume = Resume::parse(args);
+    // Before the wait: the first may belong to another user, when somebody else's password was given.
+    data::use_all_rights();
     if resume.after != 0 {
         crate::guard::ended(resume.after, Duration::from_secs(10));
     }
@@ -164,7 +166,6 @@ pub fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<()> {
             return Ok(());
         }
         let _ = SetCurrentProcessExplicitAppUserModelID(w!("Smooth.TaskManager"));
-        data::use_all_rights();
         let _queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })?;
         let mut w = Window::open(&class, resume)?;
         w.main_loop();
@@ -590,7 +591,7 @@ impl Window {
 
     fn event(&mut self, e: Ev) {
         // The button in a note is there until it was pressed.
-        let on_note = self.m.offer && (matches!(e, Ev::Key(..)) || matches!(e, Ev::Down(x, y) if self.hit(self.at(x, y)).is_some_and(|h| h.act == Act::Elevate)));
+        let on_note = self.m.offer && (matches!(e, Ev::Key(..)) || matches!(e, Ev::Down(x, y) if self.hit(self.at(x, y)).is_some_and(|h| h.act == Act::ElevateNote)));
         if matches!(e, Ev::Down(..) | Ev::Key(..) | Ev::Char(_)) && !on_note && self.m.note.take().is_some() {
             self.m.offer = false;
             self.dirty = true;
@@ -744,6 +745,8 @@ impl Window {
             self.m.tip = false;
             if self.m.hover.as_ref().is_some_and(|a| self.page.hits.iter().any(|h| h.tip && h.act == *a)) {
                 unsafe { SetTimer(Some(self.h), TIP, REST, None) };
+            } else {
+                let _ = unsafe { KillTimer(Some(self.h), TIP) };
             }
         }
         if self.m.order != before {
@@ -847,7 +850,7 @@ impl Window {
                 Effect::ShowFile(f) => self.work(false, move || data::show_file(&f)),
                 Effect::Copy(t) => {
                     if !clipboard::write(util::id(self.h), &clipboard::Clip::Text(t)) {
-                        self.m.note = Some("Could not copy".into());
+                        self.say(Some("Could not copy".into()), false);
                     }
                 }
                 Effect::Refresh => {
@@ -955,6 +958,10 @@ impl Window {
         }
     }
     fn close(&mut self) {
+        // Asked twice, the second time would write down the place of a window that is gone.
+        if std::mem::replace(&mut self.quit, true) {
+            return;
+        }
         let r = self.normal;
         let p = Place { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, dpi: dpi(self.h), maximized: unsafe { IsZoomed(self.h).as_bool() } };
         let _ = smooth_core::store::write_atomic(&util::data_dir().join(PLACE), p.text().as_bytes());

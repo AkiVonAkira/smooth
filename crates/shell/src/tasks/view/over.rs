@@ -242,7 +242,7 @@ fn note(v: &mut V, says: &str) {
     if let Some(bw) = button {
         let b = rect(r.right() - bw - 4.0, r.y + 4.0, bw, r.h - 8.0);
         q.w = b.x - 8.0 - q.x;
-        let act = Act::Elevate;
+        let act = Act::ElevateNote;
         v.p.fill(b, 13.0, c.accent);
         if v.hovered(&act) {
             v.p.fill(b, 13.0, c.on_accent.alpha(0.1));
