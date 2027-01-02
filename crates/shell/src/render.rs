@@ -1008,8 +1008,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
             p.text(t, *r, smooth_compose::TextStyle { color: sung.lit, ..*s });
             p.unclip();
         }
-        if let Some((r, _)) = out.countdown {
-            p.ring(r.cx(), r.cy(), r.w / 2.0, 2.5, 0.7, st.pal.accent, st.pal.accent.alpha(0.16));
+        if let Some(((r, q), _)) = out.countdown {
+            if q < r.w / 2.0 {
+                p.stroke(r.inset(-1.25, -1.25), q + 1.25, 2.5, st.pal.accent);
+            } else {
+                p.ring(r.cx(), r.cy(), q, 2.5, 0.7, st.pal.accent, st.pal.accent.alpha(0.16));
+            }
         }
         if let Some(r) = out.caret {
             p.fill(r, 0.8, st.pal.accent);

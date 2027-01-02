@@ -73,7 +73,7 @@ fn pill(ui: &mut Ui, t: &Toast) {
     s.take = super::bar::offered(st);
     s.alt = about(st, n, t.to == To::Flash).unwrap_or(Act::None);
     let ring = rect(10.0, 0.0, 44.0, a.h).center(44.0, 44.0);
-    ui.out.countdown = Some((ring, t.until));
+    ui.out.countdown = Some(((ring, ui.nest.fit(ring, ring.h / 2.0)), t.until));
     let b = ring.center(28.0, 28.0);
     match &t.to {
         To::File(p) => ui.picture(&IconRef::File(p.clone()), b),

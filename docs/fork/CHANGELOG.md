@@ -7,8 +7,8 @@ upstream comes from `CHANGELOG.md` by itself.
 
 ### Fixed
 
-- The shadow of a notification at the top is as round as the notification. With "Round corners" turned down it had
-  square corners that stuck out behind the round ends.
+- A notification at the top follows "Round corners", and so do its shadow and the line that runs empty. It was always
+  fully round, with the corners of a squarer shadow sticking out behind it.
 
 ## 0.7.201
 

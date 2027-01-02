@@ -1,7 +1,7 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Act, Field, State, What};
-use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
+use crate::ui::{draw_sprite, Ctx, Drawn, Ending, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, put, scale, zoom};
 use smooth_compose::hold::Filling;
@@ -553,7 +553,7 @@ pub struct Page {
     marquee: Option<(Rect, String, Marquee)>,
     verse: Option<(Rect, String, Verse)>,
     filling: Option<((Rect, f32), Filling)>,
-    countdown: Option<((Rect, Instant), Countdown)>,
+    countdown: Option<(Ending, Countdown)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -837,7 +837,7 @@ impl Page {
             let ring = match self.countdown.take() {
                 Some(c) => c.1,
                 None => {
-                    let c = Countdown::new(cx.gfx, px(now.0, k), 2.5 * k, pal.accent)?;
+                    let c = Countdown::new(cx.gfx, (px(now.0 .0, k), now.0 .1 * k), 2.5 * k, pal.accent)?;
                     kids.InsertAtTop(&c.visual)?;
                     c
                 }
